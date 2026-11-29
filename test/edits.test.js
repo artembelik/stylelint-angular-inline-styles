@@ -19,7 +19,7 @@ const lint = (code, rules, options) =>
   });
 
 test('the config passes a syntax object directly to the Stylelint loader', () => {
-  for (const syntax of ['css', 'scss', 'less', 'stylus']) {
+  for (const syntax of ['css', 'scss', 'less']) {
     const { customSyntax } = angularInlineStyles({ syntax });
     assert.equal(customSyntax.language, syntax);
     assert.equal(typeof customSyntax.parse, 'function');
@@ -29,7 +29,7 @@ test('the config passes a syntax object directly to the Stylelint loader', () =>
 
 test('syntax defaults to CSS and rejects unsupported values', () => {
   assert.equal(angularInlineStyles().customSyntax.language, 'css');
-  assert.throws(() => angularInlineStyles({ syntax: 'sass' }), /Expected syntax/u);
+  assert.throws(() => angularInlineStyles({ syntax: 'stylus' }), /Expected syntax/u);
 });
 
 for (const [description, rule, option, literal, expected] of [
@@ -106,22 +106,5 @@ test('root-level whitespace validation reads the decoded CSS', async () => {
   assert.deepEqual(
     [warning.line, warning.column, warning.endColumn],
     [2, column, column + spelling.length],
-  );
-});
-
-test('an implicit Stylus separator is preserved by the whole-file fallback', async () => {
-  const source = wrap('`a\n  color #ffffff\n  display block`');
-  const config = {
-    overrides: [angularInlineStyles({ syntax: 'stylus' })],
-    rules: { 'color-hex-length': 'short' },
-  };
-  const options = { code: source, codeFilename: 'profile.ts', config };
-  const { results } = await stylelint.lint({ ...options, computeEditInfo: true });
-  const [warning] = results[0].warnings;
-  assert.equal(warning.rule, 'color-hex-length');
-  assert.equal(typeof warning.fix, 'undefined');
-  assert.equal(
-    (await stylelint.lint({ ...options, fix: true })).code,
-    source.replace('color #ffffff', 'color #fff'),
   );
 });

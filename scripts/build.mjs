@@ -5,6 +5,7 @@ const fields = [
   'name',
   'version',
   'description',
+  'keywords',
   'author',
   'license',
   'repository',
@@ -20,7 +21,6 @@ const metadata = {
     './config': './src/config.js',
     './less': './src/less.js',
     './scss': './src/scss.js',
-    './stylus': './src/stylus.js',
   },
 };
 const files = ['src', 'README.md', 'CHANGELOG.md', 'LICENSE'];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import stylelint from 'stylelint';
 import test from 'node:test';
 
-const css = `a {
+const styles = `a {
   /* stylelint-disable */
   color: #aaaaaa !important;
   /* stylelint-enable */
@@ -13,16 +13,7 @@ const css = `a {
   border-color: #dddddd;
 }`;
 
-const stylus = `a
-  /* stylelint-disable */
-  color #aaaaaa !important
-  /* stylelint-enable */
-  outline-color #bbbbbb
-  /* stylelint-disable-next-line color-hex-length */
-  color #cccccc !important
-  border-color #dddddd`;
-
-for (const [syntax, styles] of Object.entries({ css, scss: css, less: css, stylus })) {
+for (const syntax of ['css', 'scss', 'less']) {
   test(`${syntax} respects disable, enable and disable-next-line inside component styles`, async () => {
     const code = [
       "import { Component } from '@angular/core';",

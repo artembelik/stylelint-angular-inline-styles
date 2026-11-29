@@ -68,11 +68,10 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
     `
     import { angularInlineStyles } from '../src/config.js';
     import prettier from 'stylelint-prettier';
-    const overrides = ['css', 'scss', 'less', 'stylus'].map(syntax => angularInlineStyles({syntax, files: ['*.' + syntax + '.ts']}));
+    const overrides = ['css', 'scss', 'less'].map(syntax => angularInlineStyles({syntax, files: ['*.' + syntax + '.ts']}));
     overrides.push(
       {files: ['*.scss'], customSyntax: 'postcss-scss'},
       {files: ['*.less'], customSyntax: 'postcss-less'},
-      {files: ['*.styl'], customSyntax: 'postcss-styl'},
     );
     export default { plugins: [prettier], rules: {'color-hex-length':'short', 'prettier/prettier':true}, overrides };
   `,
@@ -94,14 +93,11 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
     css: 'a { color: #ffffff; }',
     scss: '$gap: 1px; a { gap: $gap; color: #ffffff; }',
     less: '@gap: 1px; a { gap: @gap; color: #ffffff; }',
-    stylus: 'a\n  color #ffffff',
   };
   const filenames = Object.keys(bodies).map((syntax) => `example.${syntax}.ts`);
   for (const [syntax, body] of Object.entries(bodies)) {
     await ws.write(`example.${syntax}.ts`, `let value=1;\n${component.replace(bodies.css, body)}`);
   }
-  // Prettier has no built-in Stylus parser. Stylelint still checks .styl.
-  await ws.write('.prettierignore', '*.styl\n');
   const external = {
     'external.css': ['a{color:#ffffff}', 'a {\n  color: #fff;\n}\n'],
     'external.scss': [
@@ -111,10 +107,6 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
     'external.less': [
       '@gap:1px;a{gap:@gap;color:#ffffff}',
       '@gap: 1px;\na {\n  gap: @gap;\n  color: #fff;\n}\n',
-    ],
-    'external.styl': [
-      'gap = 1px\na\n  gap gap\n  color #ffffff\n',
-      'gap = 1px\na\n  gap gap\n  color #fff\n',
     ],
   };
   for (const [name, [source]] of Object.entries(external)) {

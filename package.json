@@ -11,7 +11,15 @@
     "type": "git",
     "url": "git+https://github.com/artembelik/stylelint-angular-inline-styles.git"
   },
-  "description": "Lint and autofix CSS, SCSS, Less and Stylus in Angular component metadata with Stylelint.",
+  "description": "Lint and autofix CSS, SCSS and Less in Angular component metadata with Stylelint.",
+  "keywords": [
+    "angular",
+    "stylelint",
+    "postcss",
+    "css",
+    "scss",
+    "less"
+  ],
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -34,7 +42,6 @@
   "dependencies": {
     "postcss-less": "^6.0.0",
     "postcss-scss": "^4.0.9",
-    "postcss-styl": "^0.12.3",
     "typescript": "~5.9.3"
   },
   "devDependencies": {

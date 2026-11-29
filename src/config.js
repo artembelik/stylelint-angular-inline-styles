@@ -6,7 +6,6 @@ const parsers = new Map([
   ['css', 'postcss'],
   ['scss', 'postcss-scss'],
   ['less', 'postcss-less'],
-  ['stylus', 'postcss-styl'],
 ]);
 
 export const angularInlineStyles = ({ files = ['**/*.ts'], syntax = 'css' } = {}) => {

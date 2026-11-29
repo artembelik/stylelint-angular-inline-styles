@@ -12,19 +12,17 @@ const stylelintProblemExitCode = 2;
 const require = createRequire(import.meta.url);
 const cli = fileURLToPath(new URL('../node_modules/stylelint/bin/stylelint.mjs', import.meta.url));
 
-test('Stylelint CLI lints and fixes CSS, SCSS, Less and Stylus both inline and in standalone files', async (context) => {
+test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standalone files', async (context) => {
   const cwd = await mkdtemp(join(tmpdir(), 'stylelint-dialects-'));
   context.after(() => rm(cwd, { recursive: true, force: true }));
   const sheets = {
     css: 'img { color: #ffffff; }',
     scss: '$gap: 1px;\nimg { gap: $gap; color: #ffffff; }',
     less: '@gap: 1px;\n// Less comment\nimg { gap: @gap; color: #ffffff; }',
-    stylus: 'gap = 1px\nimg\n  gap gap\n  color #ffffff',
   };
   const external = [
     { files: ['*.scss'], customSyntax: require.resolve('postcss-scss') },
     { files: ['*.less'], customSyntax: require.resolve('postcss-less') },
-    { files: ['*.styl'], customSyntax: require.resolve('postcss-styl') },
   ];
   // Exercise the consumer's ESM config: syntax objects contain functions.
   const configUrl = new URL('../src/config.js', import.meta.url).href;
@@ -40,7 +38,6 @@ test('Stylelint CLI lints and fixes CSS, SCSS, Less and Stylus both inline and i
     'external.css': sheets.css,
     'external.scss': sheets.scss,
     'external.less': sheets.less,
-    'external.styl': sheets.stylus,
   };
   for (const [syntax, body] of Object.entries(sheets)) {
     files[`component.${syntax}.ts`] = [
@@ -88,11 +85,7 @@ test('Stylelint CLI lints and fixes CSS, SCSS, Less and Stylus both inline and i
       assert.ok(fix, name);
       const source = files[name];
       const edited = source.slice(0, fix.range[0]) + fix.text + source.slice(fix.range[1]);
-      assert.equal(
-        edited,
-        source.replace(/(?<property>color:? )#ffffff/u, '$<property>#fff'),
-        name,
-      );
+      assert.equal(edited, source.replace('color: #ffffff', 'color: #fff'), name);
       assert.deepEqual(
         ts.transpileModule(edited, { fileName: name, reportDiagnostics: true }).diagnostics,
         [],
@@ -102,7 +95,7 @@ test('Stylelint CLI lints and fixes CSS, SCSS, Less and Stylus both inline and i
   for (let pass = 0; pass < 2; pass += 1) {
     run(['--fix'], 0);
     for (const [name, source] of Object.entries(files)) {
-      const expected = source.replace(/(?<property>color:? )#ffffff/u, '$<property>#fff');
+      const expected = source.replace('color: #ffffff', 'color: #fff');
       assert.equal(await readFile(join(cwd, name), 'utf8'), expected, name);
     }
   }

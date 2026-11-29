@@ -1,6 +1,6 @@
 # stylelint-angular-inline-styles
 
-[![npm version](https://img.shields.io/npm/v/stylelint-angular-inline-styles)](https://www.npmjs.com/package/stylelint-angular-inline-styles)
+[![npm version](https://img.shields.io/npm/v/stylelint-angular-inline-styles?color=brightgreen)](https://www.npmjs.com/package/stylelint-angular-inline-styles)
 
 Linting stylesheet files misses styles written in Angular component `.ts` files. This package lets Stylelint check and fix string literals in `@Component({ styles })` on top-level classes. [Angular component styling](https://angular.dev/guide/components/styling)
 
@@ -36,7 +36,7 @@ export default {
 };
 ```
 
-The helper also accepts `css` (default), `less`, and `stylus`. If you scope rules to stylesheet files, include the component `.ts` files in those overrides too.
+The helper also accepts `css` (default) and `less`. If you scope rules to stylesheet files, include the component `.ts` files in those overrides too.
 
 Use multiline template literals for `stylelint-disable-line` and `stylelint-disable-next-line`. These directives follow line numbers in the TypeScript file.
 

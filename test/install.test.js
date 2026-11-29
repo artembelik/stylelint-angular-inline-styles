@@ -19,7 +19,6 @@ const syntaxImports = `
 import 'stylelint-angular-inline-styles';
 import 'stylelint-angular-inline-styles/scss';
 import 'stylelint-angular-inline-styles/less';
-import 'stylelint-angular-inline-styles/stylus';
 `;
 
 test('install the packed distribution in a consumer project', async (context) => {

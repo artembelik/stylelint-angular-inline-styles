@@ -117,9 +117,6 @@ const relocateSource = (node, original, block) => {
 };
 
 const relocate = (node, block) => {
-  if (node.type === 'decl' && typeof node.raws.stylusBetween !== 'undefined') {
-    node.raws.between = node.raws.stylusBetween;
-  }
   if (node.source?.start) {
     relocateSource(node, node.source, block);
   }

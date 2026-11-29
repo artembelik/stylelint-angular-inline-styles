@@ -3,7 +3,6 @@ import css from '../src/css.js';
 import less from '../src/less.js';
 import scss from '../src/scss.js';
 import stylelint from 'stylelint';
-import stylus from '../src/stylus.js';
 import test from 'node:test';
 
 const rules = { 'color-hex-length': 'short' };
@@ -26,7 +25,6 @@ for (const { name, syntax, body } of [
     syntax: less,
     body: '@size: 1px;\n// comment\nimg { width: @size; color: #ffffff; }',
   },
-  { name: 'Stylus', syntax: stylus, body: 'size = 1px\nimg\n  width size\n  color #ffffff' },
 ]) {
   test(`${name} reports TypeScript positions and preserves everything around the fix`, async () => {
     const source = component(`[\`${body}\`, \`p { color: red; }\`]`).replaceAll('\n', '\r\n');
