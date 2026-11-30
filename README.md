@@ -40,7 +40,21 @@ The helper also accepts `css` (default) and `less`. If you scope rules to styles
 
 Use multiline template literals for `stylelint-disable-line` and `stylelint-disable-next-line`. These directives follow line numbers in the TypeScript file.
 
-## VS Code
+## Run Stylelint
+
+From the project root, check inline styles in Angular components:
+
+```sh
+npx stylelint "src/**/*.ts"
+```
+
+Add `--fix` to apply available fixes and report any remaining violations:
+
+```sh
+npx stylelint "src/**/*.ts" --fix
+```
+
+## VSCode
 
 Install the [Stylelint extension](https://marketplace.visualstudio.com/items?itemName=stylelint.vscode-stylelint). In `.vscode/settings.json`, add `typescript` to the languages you already validate and enable fixes on explicit save.
 
