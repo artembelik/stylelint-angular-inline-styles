@@ -66,3 +66,7 @@ Install the [Stylelint extension](https://marketplace.visualstudio.com/items?ite
   }
 }
 ```
+
+## TODO
+
+- [ ] Investigate how to make the `prettier/prettier` rule from `stylelint-prettier` check inline styles in `@Component({ styles })`.

@@ -7,11 +7,11 @@ Stylelint custom syntax for inline styles in Angular `@Component({ styles })` st
 ```text
 .
 ├── src/                 # Stylelint configuration helper and syntax implementations
-│   ├── components.js    # Finds static style literals in Angular component metadata
-│   ├── literal.js       # Maps string offsets and escapes replacement text
-│   └── syntax.js        # Parses embedded styles with PostCSS and writes fixes back to TypeScript
-├── test/                # Parser, autofix, and CLI tests. install.test.js checks the npm archive.
-├── scripts/             # build.mjs assembles the npm package and defines its public exports
+│   ├── components.ts    # Finds static style literals in Angular component metadata
+│   ├── literal.ts       # Maps string offsets and escapes replacement text
+│   └── syntax.ts        # Parses embedded styles with PostCSS and writes fixes back to TypeScript
+├── test/                # Parser, autofix, and CLI tests. install.test.ts checks the npm archive.
+├── scripts/             # build.ts assembles the npm package and defines its public exports
 ├── dist/                # Generated npm package ready to pack
 ├── .github/workflows/   # CI and PR title checks
 ├── .husky/              # Git hooks for staged files, commit messages, and pre-push type checks

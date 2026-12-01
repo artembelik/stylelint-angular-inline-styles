@@ -1,3 +1,5 @@
+import type { UserConfig } from '@commitlint/types';
+
 const error = 2;
 
 export default {
@@ -7,4 +9,4 @@ export default {
     'scope-empty': [error, 'always'],
     'type-enum': [error, 'always', ['feat', 'fix', 'chore']],
   },
-};
+} satisfies UserConfig;

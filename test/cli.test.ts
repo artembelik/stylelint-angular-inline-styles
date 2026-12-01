@@ -1,9 +1,9 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const stylelintProblemExitCode = 2;
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -12,13 +12,17 @@ const binaries = {
   eslint: 'eslint/bin/eslint.js',
   prettier: 'prettier/bin/prettier.cjs',
 };
-const workspace = async (context) => {
+const workspace = async (context: TestContext) => {
   const cwd = await mkdtemp(join(project, '.integration-'));
   context.after(() => rm(cwd, { recursive: true, force: true }));
   return {
-    write: (name, text) => writeFile(join(cwd, name), text),
-    read: (name) => readFile(join(cwd, name), 'utf8'),
-    run(tool, args, { expected = 0, env = {} } = {}) {
+    write: (name: string, text: string) => writeFile(join(cwd, name), text),
+    read: (name: string) => readFile(join(cwd, name), 'utf8'),
+    run(
+      tool: keyof typeof binaries,
+      args: string[],
+      { expected = 0, env = {} }: { env?: NodeJS.ProcessEnv; expected?: number } = {},
+    ) {
       const result = spawnSync(
         process.execPath,
         [join(project, 'node_modules', binaries[tool]), ...args],
@@ -41,7 +45,7 @@ test('file selection, native cache hit and invalidation through the Stylelint CL
   await ws.write(
     'stylelint.config.mjs',
     `
-    import { angularInlineStyles } from '../src/config.js';
+    import { angularInlineStyles } from '../src/config.ts';
     export default { ignoreFiles: ['ignored.ts'], overrides: [angularInlineStyles({files:['*.ts']})], rules: {'color-hex-length':'short'} };
   `,
   );
@@ -61,12 +65,36 @@ test('file selection, native cache hit and invalidation through the Stylelint CL
   assert.equal(await ws.read('ignored.ts'), component);
 });
 
+test('switching from SCSS to CSS invalidates a cached component', async (context) => {
+  const ws = await workspace(context);
+  await ws.write(
+    'stylelint.config.mjs',
+    `
+    import { angularInlineStyles } from '../src/config.ts';
+    export default {
+      overrides: [angularInlineStyles({ syntax: process.env.STYLE_LANGUAGE })],
+      rules: { 'color-hex-length': 'short' },
+    };
+  `,
+  );
+  await ws.write('example.ts', component.replace('color: #ffffff;', '// comment\n color: red;'));
+  const args = ['example.ts', '--cache', '--cache-strategy', 'content'];
+  const scss = { env: { STYLE_LANGUAGE: 'scss', DEBUG: 'stylelint:file-cache' } };
+  ws.run('stylelint', args, scss);
+  assert.match(ws.run('stylelint', args, scss), /Skip linting .*example\.ts/u);
+  const css = ws.run('stylelint', args, {
+    env: { STYLE_LANGUAGE: 'css' },
+    expected: stylelintProblemExitCode,
+  });
+  assert.match(css, /CssSyntaxError/u);
+});
+
 test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', async (context) => {
   const ws = await workspace(context);
   await ws.write(
     'stylelint.config.mjs',
     `
-    import { angularInlineStyles } from '../src/config.js';
+    import { angularInlineStyles } from '../src/config.ts';
     import prettier from 'stylelint-prettier';
     const overrides = ['css', 'scss', 'less'].map(syntax => angularInlineStyles({syntax, files: ['*.' + syntax + '.ts']}));
     overrides.push(
@@ -79,8 +107,8 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
   await ws.write(
     'eslint.config.mjs',
     `
-    import parser from '@typescript-eslint/parser';
-    export default [{files:['**/*.ts'],languageOptions:{parser},rules:{'prefer-const':'error'}}];
+    import tseslint from 'typescript-eslint';
+    export default [{files:['**/*.ts'],languageOptions:{parser:tseslint.parser},rules:{'prefer-const':'error'}}];
   `,
   );
   await ws.write(
@@ -108,7 +136,7 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
       '@gap:1px;a{gap:@gap;color:#ffffff}',
       '@gap: 1px;\na {\n  gap: @gap;\n  color: #fff;\n}\n',
     ],
-  };
+  } as const;
   for (const [name, [source]] of Object.entries(external)) {
     await ws.write(name, source);
   }
@@ -119,10 +147,10 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
     ws.run('stylelint', ['--fix', ...allFiles]);
   };
   fix();
-  const first = await Promise.all(filenames.map(ws.read));
-  for (const [index, body] of Object.values(bodies).entries()) {
-    assert.match(first[index], /const value = 1;/u);
-    assert.ok(first[index].includes(body.replace('#ffffff', '#fff')));
+  for (const [syntax, body] of Object.entries(bodies)) {
+    const source = await ws.read(`example.${syntax}.ts`);
+    assert.match(source, /const value = 1;/u);
+    assert.ok(source.includes(body.replace('#ffffff', '#fff')));
   }
   for (const [name, [, expected]] of Object.entries(external)) {
     assert.equal(await ws.read(name), expected, name);

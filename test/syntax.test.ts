@@ -1,17 +1,27 @@
 import assert from 'node:assert/strict';
-import css from '../src/css.js';
-import less from '../src/less.js';
-import scss from '../src/scss.js';
-import stylelint from 'stylelint';
 import test from 'node:test';
+import stylelint from 'stylelint';
+
+import css from '../src/css.ts';
+import less from '../src/less.ts';
+import scss from '../src/scss.ts';
 
 const rules = { 'color-hex-length': 'short' };
-const component = (styles) =>
+const component = (styles: string) =>
   `import {Component as View} from '@angular/core';\n` +
   `@View({template: \`#ffffff\`, styles: ${styles}})\nexport class Demo {}\n`;
 
-const lint = (code, customSyntax = css, fix = false) =>
-  stylelint.lint({ code, codeFilename: 'example.ts', fix, config: { rules, customSyntax } });
+const lint = async (code: string, customSyntax = css, fix = false) => {
+  const report = await stylelint.lint({
+    code,
+    codeFilename: 'example.ts',
+    fix,
+    config: { rules, customSyntax },
+  });
+  const [result] = report.results;
+  assert.ok(result);
+  return { code: report.code, warnings: result.warnings };
+};
 
 for (const { name, syntax, body } of [
   { name: 'CSS', syntax: css, body: 'img { color: #ffffff; }' },
@@ -28,16 +38,18 @@ for (const { name, syntax, body } of [
 ]) {
   test(`${name} reports TypeScript positions and preserves everything around the fix`, async () => {
     const source = component(`[\`${body}\`, \`p { color: red; }\`]`).replaceAll('\n', '\r\n');
-    const [warn] = (await lint(source, syntax)).results[0].warnings;
+    const [warn] = (await lint(source, syntax)).warnings;
+    assert.ok(warn);
     const before = source.slice(0, source.lastIndexOf('#ffffff')).split('\n');
+    const line = before.at(-1);
+    assert.ok(typeof line === 'string');
     assert.deepEqual(
       [warn.rule, warn.line, warn.column],
-      ['color-hex-length', before.length, before.at(-1).length + 1],
+      ['color-hex-length', before.length, line.length + 1],
     );
-    const expected = source.replace(
-      body.split('\n').at(-1),
-      body.split('\n').at(-1).replace('#ffffff', '#fff'),
-    );
+    const lastLine = body.split('\n').at(-1);
+    assert.ok(lastLine);
+    const expected = source.replace(lastLine, lastLine.replace('#ffffff', '#fff'));
     assert.equal((await lint(source, syntax, true)).code, expected);
     assert.equal((await lint(expected, syntax, true)).code, expected);
   });
@@ -74,11 +86,11 @@ test('leaves nested class decorators alone, including shadowed Angular imports',
 test('maps and safely re-encodes escaped TypeScript string literals', async () => {
   const source = component(String.raw`'a {\n content: \"sample\"; color: #ffffff; }'`);
   const result = await lint(source);
-  assert.equal(
-    result.results[0].warnings[0].column,
-    source.split('\n')[1].lastIndexOf('#ffffff') + 1,
-  );
+  const [, line] = source.split('\n');
+  assert.ok(line);
+  assert.equal(result.warnings[0]?.column, line.lastIndexOf('#ffffff') + 1);
   const fixed = (await lint(source, css, true)).code;
+  assert.ok(fixed);
   assert.ok(fixed.includes('color: #fff;'));
   assert.ok(fixed.includes('\\n'));
   assert.equal((await lint(fixed, css, true)).code, fixed);
@@ -86,8 +98,26 @@ test('maps and safely re-encodes escaped TypeScript string literals', async () =
 
 test('reports CSS syntax errors in the TypeScript file', async () => {
   const source = component('`\n  img {\n`');
-  const [warning] = (await lint(source)).results[0].warnings;
+  const [warning] = (await lint(source)).warnings;
+  assert.ok(warning);
   assert.deepEqual([warning.rule, warning.line, warning.column], ['CssSyntaxError', 3, 3]);
+});
+
+test('lints and fixes styles when the surrounding TypeScript has a syntax error', async () => {
+  const code = `${component("'a { color: #aaaaaa }'")}const broken = ;`.replaceAll('\n', '\r\n');
+  const { warnings } = await lint(code);
+  const [, componentLine] = code.split('\n');
+  assert.ok(componentLine);
+  assert.deepEqual(
+    warnings.map(({ rule, line, column }) => [rule, line, column]),
+    [['color-hex-length', 2, componentLine.indexOf('#aaaaaa') + 1]],
+  );
+  assert.equal((await lint(code, css, true)).code, code.replace('#aaaaaa', '#aaa'));
+});
+
+test('skips TypeScript syntax errors in components with only dynamic styles', async () => {
+  const code = `${component('theme.styles')}const broken = ;`;
+  assert.deepEqual((await lint(code)).warnings, []);
 });
 
 test('round trips files without an inline block and TypeScript BOM', async () => {
@@ -101,7 +131,7 @@ test('round trips files without an inline block and TypeScript BOM', async () =>
 });
 
 test('fixes creating backslashes, quotes or template substitutions keep the original TS value', async () => {
-  const { encodeBody, readLiteral } = await import('../src/literal.js');
+  const { encodeBody, readLiteral } = await import('../src/literal.ts');
   const ts = (await import('typescript')).default;
   for (const [raw, body, fixed] of [
     ["'old'", 'old', "a { content: 'new'; }"],
@@ -111,7 +141,7 @@ test('fixes creating backslashes, quotes or template substitutions keep the orig
     ['`old`', 'old', 'a { content: "`"; }'],
     [String.raw`'a\u{1F600} b'`, 'a😀 b', 'a😀 \\b'],
     [String.raw`'a\r b'`, 'a\r b', 'a\r c'],
-  ]) {
+  ] as const) {
     const literal = readLiteral(raw, { start: 1, end: raw.length - 1, value: body });
     const encoded = raw[0] + encodeBody(fixed, literal) + raw[0];
     const source = `const x = ${encoded}`;
@@ -119,9 +149,9 @@ test('fixes creating backslashes, quotes or template substitutions keep the orig
     assert.deepEqual(diagnostics, []);
     const file = ts.createSourceFile('literal.ts', source, ts.ScriptTarget.Latest);
     const [statement] = file.statements;
-    assert.ok(ts.isVariableStatement(statement));
-    const [{ initializer }] = statement.declarationList.declarations;
-    assert.ok(ts.isStringLiteralLike(initializer));
+    assert.ok(statement && ts.isVariableStatement(statement));
+    const initializer = statement.declarationList.declarations[0]?.initializer;
+    assert.ok(initializer && ts.isStringLiteralLike(initializer));
     assert.equal(initializer.text, fixed);
   }
 });

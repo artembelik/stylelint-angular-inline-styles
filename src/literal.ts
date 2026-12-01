@@ -1,18 +1,36 @@
 import ts from 'typescript';
 
+export type Literal = LiteralSpan & {
+  body: string;
+  delimiter: string;
+  offsets?: number[];
+  raw: string;
+};
+export type OffsetRange = { end: number; start: number };
+type LiteralSpan = OffsetRange & { value: string };
+type MappedRange = OffsetRange & { rawIndex: (index: number) => number };
+
 const startOfString = 0;
 const codeUnit = 1;
 const surrogatePairLength = 2;
 const lastIndex = -1;
 
-const newlineWidth = (raw, start) => {
+const characterAt = (text: string, index: number) => {
+  const character = text[index];
+  if (!character) {
+    throw new RangeError(`Invalid string offset ${index}`);
+  }
+  return character;
+};
+
+const newlineWidth = (raw: string, start: number) => {
   if (raw.startsWith('\r\n', start)) {
     return '\r\n'.length;
   }
   return codeUnit;
 };
 
-const readUnicode = (raw, digits) => {
+const readUnicode = (raw: string, digits: number) => {
   if (raw[digits] === '{') {
     const end = raw.indexOf('}', digits + codeUnit);
     if (end < startOfString) {
@@ -26,8 +44,8 @@ const readUnicode = (raw, digits) => {
   return { end: digits + unicodeDigits, units: codeUnit };
 };
 
-const readEscape = (raw, start) => {
-  const marker = raw[start];
+const readEscape = (raw: string, start: number) => {
+  const marker = characterAt(raw, start);
   const digits = start + codeUnit;
   if ('\r\n\u2028\u2029'.includes(marker)) {
     return { end: start + newlineWidth(raw, start), units: 0 };
@@ -42,26 +60,32 @@ const readEscape = (raw, start) => {
   return { end: digits, units: codeUnit };
 };
 
-const appendOffsets = (offsets, { end, units }) => {
+const appendOffsets = (
+  offsets: number[],
+  start: number,
+  { end, units }: ReturnType<typeof readEscape>,
+) => {
   if (units === surrogatePairLength) {
-    offsets.push(offsets.at(lastIndex));
+    offsets.push(start);
   }
   if (units) {
     offsets.push(end);
   } else {
     offsets[offsets.length - codeUnit] = end;
   }
+  return end;
 };
 
 // Map decoded UTF-16 boundaries back to the spelling of a TypeScript string.
-const boundaries = (raw, value) => {
+const boundaries = (raw: string, value: string) => {
   const offsets = [startOfString];
-  while (offsets.at(lastIndex) < raw.length) {
-    const index = offsets.at(lastIndex);
+  let index = startOfString;
+  while (index < raw.length) {
     if (raw[index] === '\\') {
-      appendOffsets(offsets, readEscape(raw, index + codeUnit));
+      index = appendOffsets(offsets, index, readEscape(raw, index + codeUnit));
     } else {
-      offsets.push(index + newlineWidth(raw, index));
+      index += newlineWidth(raw, index);
+      offsets.push(index);
     }
   }
   if (offsets.length !== value.length + codeUnit) {
@@ -70,9 +94,9 @@ const boundaries = (raw, value) => {
   return offsets;
 };
 
-export const readLiteral = (source, literal) => {
+export const readLiteral = (source: string, literal: LiteralSpan): Literal => {
   const raw = source.slice(literal.start, literal.end);
-  const delimiter = source[literal.start - codeUnit];
+  const delimiter = characterAt(source, literal.start - codeUnit);
   if (raw.includes('\\')) {
     return {
       ...literal,
@@ -86,7 +110,7 @@ export const readLiteral = (source, literal) => {
   return { ...literal, body: raw, delimiter, raw };
 };
 
-const escapeText = (text, literal) => {
+const escapeText = (text: string, literal: Literal) => {
   const quote = literal.delimiter;
   let encoded = text.replaceAll('\\', '\\\\').replaceAll(quote, `\\${quote}`);
   if (quote === '`') {
@@ -99,7 +123,7 @@ const escapeText = (text, literal) => {
   return encoded.replaceAll('\r', '\\r').replaceAll('\n', '\\n');
 };
 
-const unchangedEnds = (body, fixed) => {
+const unchangedEnds = (body: string, fixed: string) => {
   const limit = Math.min(body.length, fixed.length);
   let left = startOfString;
   let right = startOfString;
@@ -112,24 +136,33 @@ const unchangedEnds = (body, fixed) => {
   return { left, right };
 };
 
-const roundTrips = (source, expected) => {
+export const matchesLiteralValue = (source: string, expected: string) => {
+  let valid = true;
   const scanner = ts.createScanner(
     ts.ScriptTarget.Latest,
     false,
     ts.LanguageVariant.Standard,
     source,
+    () => {
+      valid = false;
+    },
   );
   const token = scanner.scan();
+  if (token === ts.SyntaxKind.NoSubstitutionTemplateLiteral && source.includes('\\')) {
+    // The initial scan allows tagged-template escapes. Component styles are untagged.
+    scanner.reScanTemplateToken(false);
+  }
   return (
+    valid &&
     (token === ts.SyntaxKind.StringLiteral ||
       token === ts.SyntaxKind.NoSubstitutionTemplateLiteral) &&
     !scanner.isUnterminated() &&
-    scanner.getTextPos() === source.length &&
+    scanner.getTokenEnd() === source.length &&
     scanner.getTokenValue() === expected
   );
 };
 
-const editedSpelling = (fixed, literal, { end, rawIndex, start }) => {
+const editedSpelling = (fixed: string, literal: Literal, { end, rawIndex, start }: MappedRange) => {
   const { left, right } = unchangedEnds(literal.body.slice(start, end), fixed);
   return (
     literal.raw.slice(rawIndex(start), rawIndex(start + left)) +
@@ -138,7 +171,7 @@ const editedSpelling = (fixed, literal, { end, rawIndex, start }) => {
   );
 };
 
-const editedValue = (literal, fixed, { end, start }) => {
+const editedValue = (literal: Literal, fixed: string, { end, start }: OffsetRange) => {
   const value = literal.body.slice(startOfString, start) + fixed + literal.body.slice(end);
   if (!literal.offsets && literal.delimiter === '`') {
     return value.replace(/\r\n?/gu, '\n');
@@ -146,15 +179,26 @@ const editedValue = (literal, fixed, { end, start }) => {
   return value;
 };
 
-const spellingCheck = (fixed, literal, { end, rawIndex, start }) => {
+const spellingCheck = (fixed: string, literal: Literal, { end, rawIndex, start }: MappedRange) => {
   const before = literal.delimiter + literal.raw.slice(startOfString, rawIndex(start));
   const after = literal.raw.slice(rawIndex(end)) + literal.delimiter;
   const expected = editedValue(literal, fixed, { end, start });
-  return (encoded) => roundTrips(before + encoded + after, expected);
+  return (encoded: string) => matchesLiteralValue(before + encoded + after, expected);
 };
 
-export const encodeRange = (fixed, literal, { start, end }) => {
-  const rawIndex = (index) => literal.offsets?.[index] ?? index;
+export const rawOffset = (literal: Literal, index: number) => {
+  if (!literal.offsets) {
+    return index;
+  }
+  const offset = literal.offsets[index];
+  if (typeof offset !== 'number') {
+    throw new RangeError(`Invalid decoded string offset ${index}`);
+  }
+  return offset;
+};
+
+export const encodeRange = (fixed: string, literal: Literal, { end, start }: OffsetRange) => {
+  const rawIndex = (index: number) => rawOffset(literal, index);
   const accepts = spellingCheck(fixed, literal, { end, rawIndex, start });
   const edited = editedSpelling(fixed, literal, { end, rawIndex, start });
   if (accepts(edited)) {
@@ -168,9 +212,9 @@ export const encodeRange = (fixed, literal, { start, end }) => {
   throw new Error('Cannot represent the fixed stylesheet as a TypeScript string');
 };
 
-export const encodeBody = (fixed, literal) => {
+export const encodeBody = (fixed: string, literal: Literal) => {
   // A leading line continuation is outside the range of decoded characters.
-  const firstCharacter = literal.offsets?.[startOfString] ?? startOfString;
+  const firstCharacter = rawOffset(literal, startOfString);
   return (
     literal.raw.slice(startOfString, firstCharacter) +
     encodeRange(fixed, literal, { end: literal.body.length, start: startOfString })

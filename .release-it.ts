@@ -1,3 +1,5 @@
+import type { Config } from 'release-it';
+
 // Release-it expands these placeholders after choosing the version.
 /* eslint-disable no-template-curly-in-string */
 export default {
@@ -8,8 +10,8 @@ export default {
     tagName: 'v${version}',
   },
   github: { release: true, releaseName: 'v${version}' },
+  /* eslint-enable no-template-curly-in-string */
   hooks: {
-    'before:git:beforeRelease': 'prettier --write CHANGELOG.md',
     'before:git:release': [
       'npm run build',
       'npm stage publish ./dist --access public --ignore-scripts',
@@ -19,4 +21,4 @@ export default {
   plugins: {
     '@release-it/conventional-changelog': { infile: 'CHANGELOG.md', preset: 'conventionalcommits' },
   },
-};
+} satisfies Config;

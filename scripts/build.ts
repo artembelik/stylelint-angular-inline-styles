@@ -1,4 +1,7 @@
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, rm, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+
 import manifest from '../package.json' with { type: 'json' };
 
 const fields = [
@@ -10,23 +13,28 @@ const fields = [
   'license',
   'repository',
   'type',
-  'engines',
   'dependencies',
   'peerDependencies',
-];
+] satisfies (keyof typeof manifest)[];
 const metadata = {
   ...Object.fromEntries(fields.map((field) => [field, manifest[field]])),
+  engines: { node: '>=20.19.0' },
   exports: {
     '.': './src/css.js',
     './config': './src/config.js',
     './less': './src/less.js',
     './scss': './src/scss.js',
   },
+  types: './src/css.d.ts',
 };
-const files = ['src', 'README.md', 'CHANGELOG.md', 'LICENSE'];
+const files = ['README.md', 'CHANGELOG.md', 'LICENSE'];
 const indent = 2;
 
 await rm('dist', { force: true, recursive: true });
-await mkdir('dist');
+execFileSync(
+  process.execPath,
+  [fileURLToPath(import.meta.resolve('typescript/bin/tsc')), '-p', 'tsconfig.build.json'],
+  { stdio: 'inherit' },
+);
 await Promise.all(files.map((file) => cp(file, `dist/${file}`, { recursive: true })));
 await writeFile('dist/package.json', `${JSON.stringify(metadata, null, indent)}\n`);
