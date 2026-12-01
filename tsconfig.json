@@ -1,14 +1,19 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "module": "NodeNext",
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "target": "ES2022",
-    "types": ["node"],
-    "skipLibCheck": true
+    "types": ["node"]
   },
-  "include": ["**/*.js", "**/*.mjs", "**/*.cjs"],
-  "files": [".release-it.mjs", ".husky/install.mjs"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["**/*.ts"],
+  "files": [".release-it.ts", ".husky/install.ts"],
+  "exclude": ["node_modules", "dist", ".integration-*"]
 }

@@ -1,7 +1,8 @@
-import { angularInlineStyles } from '../src/config.js';
 import assert from 'node:assert/strict';
-import stylelint from 'stylelint';
 import test from 'node:test';
+import stylelint from 'stylelint';
+
+import { angularInlineStyles } from '../src/config.ts';
 
 const styles = `a {
   /* stylelint-disable */
@@ -13,7 +14,7 @@ const styles = `a {
   border-color: #dddddd;
 }`;
 
-for (const syntax of ['css', 'scss', 'less']) {
+for (const syntax of ['css', 'scss', 'less'] as const) {
   test(`${syntax} respects disable, enable and disable-next-line inside component styles`, async () => {
     const code = [
       "import { Component } from '@angular/core';",
@@ -28,7 +29,9 @@ for (const syntax of ['css', 'scss', 'less']) {
     };
     const options = { code, codeFilename: 'component.ts', config };
     const diagnostics = await stylelint.lint(options);
-    const warnings = [...diagnostics.results[0].warnings]
+    const [result] = diagnostics.results;
+    assert.ok(result);
+    const warnings = [...result.warnings]
       .sort((left, right) => left.line - right.line)
       .map(({ line, rule }) => [line, rule]);
     assert.deepEqual(warnings, [

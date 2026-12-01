@@ -1,16 +1,17 @@
-import { basename, join } from 'node:path';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import type { LintResult } from 'stylelint';
+
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import test from 'node:test';
 import ts from 'typescript';
 
 const stylelintProblemExitCode = 2;
 const require = createRequire(import.meta.url);
-const cli = fileURLToPath(new URL('../node_modules/stylelint/bin/stylelint.mjs', import.meta.url));
+const cli = join(import.meta.dirname, '../node_modules/stylelint/bin/stylelint.mjs');
 
 test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standalone files', async (context) => {
   const cwd = await mkdtemp(join(tmpdir(), 'stylelint-dialects-'));
@@ -25,7 +26,7 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     { files: ['*.less'], customSyntax: require.resolve('postcss-less') },
   ];
   // Exercise the consumer's ESM config: syntax objects contain functions.
-  const configUrl = new URL('../src/config.js', import.meta.url).href;
+  const configUrl = new URL('../src/config.ts', import.meta.url).href;
   await writeFile(
     join(cwd, 'stylelint.config.mjs'),
     `
@@ -34,7 +35,7 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     export default { overrides: [...embedded, ...${JSON.stringify(external)}], rules: { 'color-hex-length': 'short' } };
   `,
   );
-  const files = {
+  const files: Record<string, string> = {
     'external.css': sheets.css,
     'external.scss': sheets.scss,
     'external.less': sheets.less,
@@ -53,7 +54,7 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     await writeFile(join(cwd, name), source);
   }
 
-  const run = (args, status) => {
+  const run = (args: string[], status: number) => {
     const result = spawnSync(process.execPath, [cli, ...args, ...Object.keys(files)], {
       cwd,
       encoding: 'utf8',
@@ -62,28 +63,33 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     return result;
   };
   const result = run(['--formatter', 'json'], stylelintProblemExitCode);
-  const reports = JSON.parse(result.stdout.trim() || result.stderr.trim());
+  const reports: LintResult[] = JSON.parse(result.stdout.trim() || result.stderr.trim());
   assert.equal(reports.length, Object.keys(files).length);
   for (const [name, source] of Object.entries(files)) {
-    const { warnings } = reports.find((report) => basename(report.source) === name);
+    const report = reports.find((entry) => entry.source && basename(entry.source) === name);
+    assert.ok(report, name);
+    const { warnings } = report;
     assert.equal(warnings.length, 1, name);
-    assert.equal(warnings[0].rule, 'color-hex-length', name);
+    const [warning] = warnings;
+    assert.ok(warning, name);
+    assert.equal(warning.rule, 'color-hex-length', name);
     if (name.endsWith('.ts')) {
       const lines = source.slice(0, source.lastIndexOf('#ffffff')).split('\n');
-      assert.deepEqual(
-        [warnings[0].line, warnings[0].column],
-        [lines.length, lines.at(-1).length + 1],
-        name,
-      );
+      const lastLine = lines.at(-1);
+      assert.ok(typeof lastLine === 'string');
+      assert.deepEqual([warning.line, warning.column], [lines.length, lastLine.length + 1], name);
     }
   }
   const edits = run(['--compute-edit-info', '--formatter', 'json'], stylelintProblemExitCode);
-  for (const report of JSON.parse(edits.stdout.trim() || edits.stderr.trim())) {
+  const editReports: LintResult[] = JSON.parse(edits.stdout.trim() || edits.stderr.trim());
+  for (const report of editReports) {
+    assert.ok(report.source);
     const name = basename(report.source);
     if (name.endsWith('.ts')) {
-      const [{ fix }] = report.warnings;
+      const fix = report.warnings[0]?.fix;
       assert.ok(fix, name);
       const source = files[name];
+      assert.ok(typeof source === 'string', name);
       const edited = source.slice(0, fix.range[0]) + fix.text + source.slice(fix.range[1]);
       assert.equal(edited, source.replace('color: #ffffff', 'color: #fff'), name);
       assert.deepEqual(

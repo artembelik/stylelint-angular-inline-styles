@@ -1,0 +1,31 @@
+import type { Document, Syntax } from 'postcss';
+
+import { createRequire } from 'node:module';
+
+import { angularSyntax } from './syntax.ts';
+
+export type AngularInlineStylesOptions = {
+  files?: string | string[];
+  syntax?: StylesheetLanguage;
+};
+export type AngularSyntax = Required<Syntax<Document>> & { language: StylesheetLanguage };
+export type StylesheetLanguage = 'css' | 'less' | 'scss';
+
+const require = createRequire(import.meta.url);
+const parsers = new Map<StylesheetLanguage, string>([
+  ['css', 'postcss'],
+  ['scss', 'postcss-scss'],
+  // eslint-disable-next-line perfectionist/sort-maps -- Keep the order used in the validation message.
+  ['less', 'postcss-less'],
+]);
+
+export const angularInlineStyles = ({
+  files = ['**/*.ts'],
+  syntax = 'css',
+}: AngularInlineStylesOptions = {}) => {
+  const parser = parsers.get(syntax);
+  if (!parser) {
+    throw new TypeError(`Expected syntax to be one of: ${[...parsers.keys()].join(', ')}`);
+  }
+  return { customSyntax: angularSyntax(require(parser), syntax), files };
+};
