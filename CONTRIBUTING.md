@@ -12,17 +12,39 @@ npm ci
 ## Checks
 
 ```sh
-npm run lint
-npm run typecheck
-npm run format:check
-npm test
+npm run lint         # Check repository code with ESLint.
+npm run format:check # Check formatting with Prettier.
 ```
 
-`npm test` runs the TypeScript tests directly on the Node.js version in `.nvmrc`.
-`npm run typecheck` checks the sources, tests, scripts, and tool configurations.
-`npm run build` generates the ESM package and its type declarations in `dist/`.
+## Test, typecheck, and build
 
-To test the local build in a neighboring project, start in the library root and lint a component with inline styles:
+```sh
+npm test          # Run unit, Stylelint API, CLI, and npm package installation tests.
+npm run typecheck # Type-check sources, tests, scripts, and tool configurations.
+npm run build     # Build the ESM package and its type declarations in dist/.
+```
+
+To filter by name, run `node --test --test-name-pattern="multiline SCSS" "test/*.test.ts"`.
+
+## Writing tests
+
+Name each test for the expected behavior and the condition that triggers it. Parameterized cases should read clearly in the test report, including the mode or dialect when it matters.
+
+Use the [component helper](test/utils/component.ts) for inline test cases. For example, `component("':host { color: red; }'")` creates an Angular component with that string literal as its `styles` property.
+
+For file-based tests, follow the [example fixture](test/fixtures/autofix-shortens-hex-color/input.ts) and name the directory after the behavior it checks. Put the component in `input.ts` and the complete autofixed component in `expected.ts`. If the file should stay unchanged, compare the result with `input.ts`.
+
+Test each Stylelint mode independently using the same fixtures:
+
+- `validation.test.ts` checks the reported rules and their positions in `input.ts`.
+- `edit-info.test.ts` applies the suggested edits from `computeEditInfo` to `input.ts` and compares the result with `expected.ts`.
+- `fix.test.ts` runs `fix: true` on a fresh copy of the input and compares the whole file with the same expected result.
+
+In CLI and installation tests, give independent modes their own tests or subtests. Keep consecutive runs together when the behavior depends on an earlier run, such as cache invalidation or a second fix producing no changes.
+
+## Test a local build
+
+Start in the library root, then install the build in a neighboring Angular project.
 
 ```sh
 npm run build
@@ -32,6 +54,12 @@ npx stylelint --custom-syntax stylelint-angular-inline-styles/scss path/to/compo
 ```
 
 ## Pull requests
+
+### Feature scope
+
+What does this feature help Stylelint check or fix in `@Component({ styles })`? Discuss any expansion of the [package’s purpose](README.md) before implementation.
+
+### Conventions
 
 - Open the PR against `main`.
 - Write the title in English using `feat`, `fix`, or `chore` without a scope (e.g. `fix: preserve inline style indentation`). Add `!` before the colon for breaking changes.

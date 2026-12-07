@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { component } from './utils/component.ts';
+import { readFixture } from './utils/fixtures.ts';
+
 const stylelintProblemExitCode = 2;
 const project = fileURLToPath(new URL('../', import.meta.url));
 const binaries = {
@@ -37,10 +40,8 @@ const workspace = async (context: TestContext) => {
     },
   };
 };
-const component =
-  "import {Component} from '@angular/core';\n@Component({styles: `a { color: #ffffff; }`})\nexport class A {}\n";
 
-test('file selection, native cache hit and invalidation through the Stylelint CLI', async (context) => {
+test('CLI reuses its cache, rechecks a changed component and leaves ignored files untouched', async (context) => {
   const ws = await workspace(context);
   await ws.write(
     'stylelint.config.mjs',
@@ -49,20 +50,23 @@ test('file selection, native cache hit and invalidation through the Stylelint CL
     export default { ignoreFiles: ['ignored.ts'], overrides: [angularInlineStyles({files:['*.ts']})], rules: {'color-hex-length':'short'} };
   `,
   );
-  await ws.write('ignored.ts', component);
-  await ws.write('included.ts', component.replace('#ffffff', '#fff'));
+  const scenario = 'autofix-shortens-hex-color';
+  const input = await readFixture(scenario);
+  const expected = await readFixture(scenario, 'expected');
+  await ws.write('ignored.ts', input);
+  await ws.write('included.ts', expected);
   const args = ['*.ts', '--cache', '--cache-strategy', 'content'];
   ws.run('stylelint', args);
   const debug = ws.run('stylelint', args, { env: { DEBUG: 'stylelint:file-cache' } });
   assert.match(debug, /Skip linting .*included\.ts/u);
-  await ws.write('included.ts', component);
+  await ws.write('included.ts', input);
   assert.match(
     ws.run('stylelint', args, { expected: stylelintProblemExitCode }),
     /color-hex-length/u,
   );
   ws.run('stylelint', [...args, '--fix']);
-  assert.equal(await ws.read('included.ts'), component.replace('#ffffff', '#fff'));
-  assert.equal(await ws.read('ignored.ts'), component);
+  assert.equal(await ws.read('included.ts'), expected);
+  assert.equal(await ws.read('ignored.ts'), input);
 });
 
 test('switching from SCSS to CSS invalidates a cached component', async (context) => {
@@ -77,7 +81,7 @@ test('switching from SCSS to CSS invalidates a cached component', async (context
     };
   `,
   );
-  await ws.write('example.ts', component.replace('color: #ffffff;', '// comment\n color: red;'));
+  await ws.write('example.ts', component('`a { // comment\n color: red; }`'));
   const args = ['example.ts', '--cache', '--cache-strategy', 'content'];
   const scss = { env: { STYLE_LANGUAGE: 'scss', DEBUG: 'stylelint:file-cache' } };
   ws.run('stylelint', args, scss);
@@ -89,7 +93,7 @@ test('switching from SCSS to CSS invalidates a cached component', async (context
   assert.match(css, /CssSyntaxError/u);
 });
 
-test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', async (context) => {
+test('a second ESLint, Prettier and Stylelint pass leaves components and stylesheets unchanged', async (context) => {
   const ws = await workspace(context);
   await ws.write(
     'stylelint.config.mjs',
@@ -124,7 +128,7 @@ test('ESLint, Prettier and Stylelint with stylelint-prettier converge on disk', 
   };
   const filenames = Object.keys(bodies).map((syntax) => `example.${syntax}.ts`);
   for (const [syntax, body] of Object.entries(bodies)) {
-    await ws.write(`example.${syntax}.ts`, `let value=1;\n${component.replace(bodies.css, body)}`);
+    await ws.write(`example.${syntax}.ts`, `let value=1;\n${component(`\`${body}\``)}`);
   }
   const external = {
     'external.css': ['a{color:#ffffff}', 'a {\n  color: #fff;\n}\n'],

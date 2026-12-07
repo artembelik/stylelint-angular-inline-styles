@@ -15,5 +15,5 @@
   },
   "include": ["**/*.ts"],
   "files": [".release-it.ts", ".husky/install.ts"],
-  "exclude": ["node_modules", "dist", ".integration-*"]
+  "exclude": ["node_modules", "dist", ".integration-*", "test/fixtures"]
 }

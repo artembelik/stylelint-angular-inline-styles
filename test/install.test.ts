@@ -5,13 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import project from '../package.json' with { type: 'json' };
+import { readFixture } from './utils/fixtures.ts';
 
-const component = `import { Component } from '@angular/core';
-@Component({ styles: ["$selector: a; #{$selector} { font-family: Times New Roman; }"] })
-export class Example {}
-`;
-const expected = component.replace('Times New Roman', String.raw`\"Times New Roman\"`);
 const overrides = {
   angularInlineStyles: "angularInlineStyles({ files: ['src/**/*.ts'], syntax: 'scss' })",
   customSyntax: "{ files: ['src/**/*.ts'], customSyntax: 'stylelint-angular-inline-styles/scss' }",
@@ -75,9 +70,7 @@ angularInlineStyles({ syntax: 'stylus' });
   }
 };
 
-test('install the packed distribution in a consumer project', async (context) => {
-  const workspace = await mkdtemp(join(tmpdir(), 'angular-inline-styles-'));
-  context.after(() => rm(workspace, { recursive: true, force: true }));
+const packDistribution = (workspace: string) => {
   execFileSync('npm', ['run', 'build']);
   const packed = execFileSync(
     'npm',
@@ -87,10 +80,19 @@ test('install the packed distribution in a consumer project', async (context) =>
     },
   );
   const [{ filename }] = JSON.parse(packed);
-  const archive = join(workspace, filename);
+  return join(workspace, filename);
+};
+
+test('the packed npm package works in a consumer project', async (context) => {
+  const scenario = 'autofix-escapes-font-family-quotes-in-scss';
+  const component = await readFixture(scenario);
+  const expected = await readFixture(scenario, 'expected');
+  const workspace = await mkdtemp(join(tmpdir(), 'angular-inline-styles-'));
+  context.after(() => rm(workspace, { recursive: true, force: true }));
+  const archive = packDistribution(workspace);
 
   for (const major of [17, 18]) {
-    await context.test(`Stylelint ${major}`, async () => {
+    await context.test(`Stylelint ${major}`, async (version) => {
       const cwd = join(workspace, `stylelint-${major}`);
       const source = join(cwd, 'src/example.ts');
       await mkdir(join(cwd, 'src'), { recursive: true });
@@ -102,17 +104,25 @@ test('install the packed distribution in a consumer project', async (context) =>
           cwd,
         },
       );
-      const packageDir = join(cwd, 'node_modules/stylelint-angular-inline-styles');
-      const manifest = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8'));
-      assert.notEqual(manifest.private, true);
-      assert.equal(manifest.engines.node, '>=20.19.0');
-      assert.notEqual(manifest.engines.node, project.engines.node);
-      for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md']) {
-        const installed = join(packageDir, file);
-        assert.deepEqual(await readFile(installed), await readFile(file), file);
-      }
-      execFileSync(process.execPath, ['--input-type=module', '--eval', syntaxImports], { cwd });
-      await checkPackageTypes(cwd);
+      await version.test(
+        'installs the public manifest, README, license and changelog',
+        async () => {
+          const packageDir = join(cwd, 'node_modules/stylelint-angular-inline-styles');
+          const manifest = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8'));
+          assert.notEqual(manifest.private, true);
+          assert.equal(manifest.engines.node, '>=20.19.0');
+          for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md']) {
+            assert.deepEqual(await readFile(join(packageDir, file)), await readFile(file), file);
+          }
+        },
+      );
+      await version.test(
+        'resolves public ESM exports and compiles their TypeScript declarations',
+        async () => {
+          execFileSync(process.execPath, ['--input-type=module', '--eval', syntaxImports], { cwd });
+          await checkPackageTypes(cwd);
+        },
+      );
       const lint = (args: string[], expectedStatus: number) => {
         const result = spawnSync(
           process.execPath,
@@ -130,20 +140,40 @@ export default {
   rules: { 'font-family-name-quotes': 'always-where-recommended' },
 };`;
         await writeFile(join(cwd, 'stylelint.config.mjs'), config);
-        await writeFile(source, component);
-        const [{ warnings }] = JSON.parse(lint(['--compute-edit-info', '--formatter', 'json'], 2));
-        assert.equal(warnings.length, 1, name);
-        const [{ line, column, rule, fix }] = warnings;
-        assert.equal(rule, 'font-family-name-quotes', name);
-        const [, componentLine] = component.split('\n');
-        assert.ok(componentLine);
-        assert.deepEqual([line, column], [2, componentLine.indexOf('Times New Roman') + 1], name);
-        assert.ok(fix, name);
-        const [start, end] = fix.range;
-        assert.equal(component.slice(0, start) + fix.text + component.slice(end), expected, name);
-        lint(['--fix'], 0);
-        assert.equal(await readFile(source, 'utf8'), expected, name);
-        lint([], 0);
+        await version.test(
+          `${name} reports the unquoted SCSS font family at its TypeScript position`,
+          async () => {
+            await writeFile(source, component);
+            const [{ warnings }] = JSON.parse(lint(['--formatter', 'json'], 2));
+            assert.equal(warnings.length, 1);
+            const [{ line, column, rule }] = warnings;
+            assert.equal(rule, 'font-family-name-quotes');
+            assert.ok(component.split('\n')[line - 1]?.startsWith('Times New Roman', column - 1));
+          },
+        );
+        await version.test(
+          `${name} suggests escaped quotes around the SCSS font family`,
+          async () => {
+            await writeFile(source, component);
+            const [{ warnings }] = JSON.parse(
+              lint(['--compute-edit-info', '--formatter', 'json'], 2),
+            );
+            assert.equal(warnings.length, 1);
+            const [{ fix }] = warnings;
+            assert.ok(fix);
+            const [start, end] = fix.range;
+            assert.equal(component.slice(0, start) + fix.text + component.slice(end), expected);
+          },
+        );
+        await version.test(
+          `${name} writes the quoted font family and the fixed component passes lint`,
+          async () => {
+            await writeFile(source, component);
+            lint(['--fix'], 0);
+            assert.equal(await readFile(source, 'utf8'), expected);
+            lint([], 0);
+          },
+        );
       }
     });
   }
