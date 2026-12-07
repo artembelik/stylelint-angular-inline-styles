@@ -13,14 +13,15 @@ const overrides = {
 };
 
 const syntaxImports = `
-import css from 'stylelint-angular-inline-styles';
+import root from 'stylelint-angular-inline-styles';
+import css from 'stylelint-angular-inline-styles/css';
 import scss from 'stylelint-angular-inline-styles/scss';
 import less from 'stylelint-angular-inline-styles/less';
 import { angularInlineStyles } from 'stylelint-angular-inline-styles/config';
 `;
 
 const checkPackageTypes = async (cwd: string) => {
-  const entries = ['', '/scss', '/less'];
+  const entries = ['', '/css', '/scss', '/less'];
   const consumers = [];
   for (const entry of entries) {
     const file = `consumer${entry.replace('/', '-')}-syntax.mts`;
@@ -43,7 +44,7 @@ export const language = syntax.language satisfies StylesheetLanguage;
 export default {
   overrides: [
     angularInlineStyles({ files: ['**/*.ts'], syntax: 'scss' }),
-    ...[css, scss, less].map(customSyntax => ({ files: '**/*.ts', customSyntax })),
+    ...[root, css, scss, less].map(customSyntax => ({ files: '**/*.ts', customSyntax })),
   ],
 } satisfies Config;
 // @ts-expect-error Only CSS, SCSS and Less are supported.
@@ -119,7 +120,12 @@ test('the packed npm package works in a consumer project', async (context) => {
       await version.test(
         'resolves public ESM exports and compiles their TypeScript declarations',
         async () => {
-          execFileSync(process.execPath, ['--input-type=module', '--eval', syntaxImports], { cwd });
+          const checkExports = `${syntaxImports}
+import assert from 'node:assert/strict';
+assert.equal(root, css);
+assert.equal(css.language, 'css');
+`;
+          execFileSync(process.execPath, ['--input-type=module', '--eval', checkExports], { cwd });
           await checkPackageTypes(cwd);
         },
       );

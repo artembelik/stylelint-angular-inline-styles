@@ -22,6 +22,7 @@ const metadata = {
   exports: {
     '.': './src/css.js',
     './config': './src/config.js',
+    './css': './src/css.js',
     './less': './src/less.js',
     './scss': './src/scss.js',
   },

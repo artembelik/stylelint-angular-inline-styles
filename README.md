@@ -36,7 +36,13 @@ export default {
 };
 ```
 
-The helper also accepts `css` (default) and `less`. If you scope rules to stylesheet files, include the component `.ts` files in those overrides too.
+| Language | `syntax` in `angularInlineStyles` | `customSyntax`                                                             |
+| -------- | --------------------------------- | -------------------------------------------------------------------------- |
+| CSS      | `'css'` (default)                 | `stylelint-angular-inline-styles/css` or `stylelint-angular-inline-styles` |
+| SCSS     | `'scss'`                          | `stylelint-angular-inline-styles/scss`                                     |
+| Less     | `'less'`                          | `stylelint-angular-inline-styles/less`                                     |
+
+If you scope rules to stylesheet files, include the component `.ts` files in those overrides too.
 
 Use multiline template literals for `stylelint-disable-line` and `stylelint-disable-next-line`. These directives follow line numbers in the TypeScript file.
 
