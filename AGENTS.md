@@ -10,7 +10,10 @@ Stylelint custom syntax for inline styles in Angular `@Component({ styles })` st
 │   ├── components.ts    # Finds static style literals in Angular component metadata
 │   ├── literal.ts       # Maps string offsets and escapes replacement text
 │   └── syntax.ts        # Parses embedded styles with PostCSS and writes fixes back to TypeScript
-├── test/                # Parser, autofix, and CLI tests. install.test.ts checks the npm archive.
+├── test/                # node:test suites run directly from this directory
+│   ├── *.test.ts        # Unit, Stylelint validation, autofix, editor edit, CLI, and npm archive tests
+│   ├── fixtures/        # Angular components grouped by behavior, with input.ts and optional expected.ts
+│   └── utils/           # Create test components, read fixtures, and run Stylelint
 ├── scripts/             # build.ts assembles the npm package and defines its public exports
 ├── dist/                # Generated npm package ready to pack
 ├── .github/workflows/   # CI and PR title checks
@@ -20,7 +23,7 @@ Stylelint custom syntax for inline styles in Angular `@Component({ styles })` st
 
 ## Development Workflow
 
-For setup, checks, and PR conventions, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Check proposed features against the [feature scope criterion](CONTRIBUTING.md#feature-scope). See the same guide for setup, checks, and PR conventions.
 
 Keep diagnostics aligned with the TypeScript source. Autofixes must preserve string delimiters and text outside the edited literals. Cover changes to either behavior with a regression test.
 

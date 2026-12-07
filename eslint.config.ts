@@ -9,7 +9,7 @@ import globals from 'globals';
 import { configs as typescriptConfigs } from 'typescript-eslint';
 
 export default defineConfig([
-  { ignores: ['.husky/_/', '.integration-*/', 'dist/'] },
+  { ignores: ['.husky/_/', '.integration-*/', 'dist/', 'test/fixtures/'] },
   js.configs.all,
   comments.recommended,
   promise.configs['flat/recommended'],

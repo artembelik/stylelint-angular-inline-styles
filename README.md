@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/stylelint-angular-inline-styles?color=brightgreen)](https://www.npmjs.com/package/stylelint-angular-inline-styles)
 
-Linting stylesheet files misses styles written in Angular component `.ts` files. This package lets Stylelint check and fix string literals in `@Component({ styles })` on top-level classes. [Angular component styling](https://angular.dev/guide/components/styling)
+This package lets Stylelint apply your configured rules to static style literals in `@Component({ styles })` on top-level Angular classes. Diagnostics point to the original TypeScript, and autofixes change only the contents of those literals. [Angular component styling](https://angular.dev/guide/components/styling)
 
 ![Stylelint flags the invalid hex color #f0g in an Angular component’s inline styles in VS Code](https://raw.githubusercontent.com/artembelik/stylelint-angular-inline-styles/main/docs/images/vscode-inline-styles.png)
 
@@ -69,4 +69,5 @@ Install the [Stylelint extension](https://marketplace.visualstudio.com/items?ite
 
 ## TODO
 
+- [ ] Support linting and autofixing inline styles referenced by a constant, e.g. `@Component({ styles: inlineStyles })`.
 - [ ] Investigate how to make the `prettier/prettier` rule from `stylelint-prettier` check inline styles in `@Component({ styles })`.

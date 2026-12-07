@@ -6,21 +6,23 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import ts from 'typescript';
+
+import { dialectFixtures, readCrlfFixture } from './utils/fixtures.ts';
 
 const stylelintProblemExitCode = 2;
 const require = createRequire(import.meta.url);
 const cli = join(import.meta.dirname, '../node_modules/stylelint/bin/stylelint.mjs');
 
-test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standalone files', async (context) => {
+const dialectWorkspace = async (context: TestContext) => {
   const cwd = await mkdtemp(join(tmpdir(), 'stylelint-dialects-'));
   context.after(() => rm(cwd, { recursive: true, force: true }));
   const sheets = {
-    css: 'img { color: #ffffff; }',
-    scss: '$gap: 1px;\nimg { gap: $gap; color: #ffffff; }',
-    less: '@gap: 1px;\n// Less comment\nimg { gap: @gap; color: #ffffff; }',
-  };
+    css: [dialectFixtures.css, 'img { color: #ffffff; }'],
+    scss: [dialectFixtures.scss, '$gap: 1px;\nimg { gap: $gap; color: #ffffff; }'],
+    less: [dialectFixtures.less, '@gap: 1px;\n// Less comment\nimg { gap: @gap; color: #ffffff; }'],
+  } as const;
   const external = [
     { files: ['*.scss'], customSyntax: require.resolve('postcss-scss') },
     { files: ['*.less'], customSyntax: require.resolve('postcss-less') },
@@ -35,23 +37,16 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     export default { overrides: [...embedded, ...${JSON.stringify(external)}], rules: { 'color-hex-length': 'short' } };
   `,
   );
-  const files: Record<string, string> = {
-    'external.css': sheets.css,
-    'external.scss': sheets.scss,
-    'external.less': sheets.less,
-  };
-  for (const [syntax, body] of Object.entries(sheets)) {
-    files[`component.${syntax}.ts`] = [
-      "import {Component} from '@angular/core';",
-      `@Component({ template: \`#ffffff\`, styles: [\`${body}\`, \`a {color:red}\`] })`,
-      'export class Example {}',
-      '',
-    ]
-      .join('\n')
-      .replaceAll('\n', '\r\n');
+  const files: Record<string, { expected: string; input: string }> = {};
+  for (const [syntax, [scenario, sheet]] of Object.entries(sheets)) {
+    files[`component.${syntax}.ts`] = {
+      input: await readCrlfFixture(scenario),
+      expected: await readCrlfFixture(scenario, 'expected'),
+    };
+    files[`external.${syntax}`] = { input: sheet, expected: sheet.replace('#ffffff', '#fff') };
   }
-  for (const [name, source] of Object.entries(files)) {
-    await writeFile(join(cwd, name), source);
+  for (const [name, { input }] of Object.entries(files)) {
+    await writeFile(join(cwd, name), input);
   }
 
   const run = (args: string[], status: number) => {
@@ -62,10 +57,15 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
     assert.equal(result.status, status, result.stderr + result.stdout);
     return result;
   };
+  return { cwd, files, run };
+};
+
+test('CLI reports long hex colors in inline and standalone CSS, SCSS and Less', async (context) => {
+  const { files, run } = await dialectWorkspace(context);
   const result = run(['--formatter', 'json'], stylelintProblemExitCode);
   const reports: LintResult[] = JSON.parse(result.stdout.trim() || result.stderr.trim());
   assert.equal(reports.length, Object.keys(files).length);
-  for (const [name, source] of Object.entries(files)) {
+  for (const [name, { input: source }] of Object.entries(files)) {
     const report = reports.find((entry) => entry.source && basename(entry.source) === name);
     assert.ok(report, name);
     const { warnings } = report;
@@ -80,28 +80,31 @@ test('Stylelint CLI lints and fixes CSS, SCSS and Less both inline and in standa
       assert.deepEqual([warning.line, warning.column], [lines.length, lastLine.length + 1], name);
     }
   }
+});
+
+test('CLI suggests hex color edits at TypeScript offsets for inline CSS, SCSS and Less', async (context) => {
+  const { files, run } = await dialectWorkspace(context);
   const edits = run(['--compute-edit-info', '--formatter', 'json'], stylelintProblemExitCode);
-  const editReports: LintResult[] = JSON.parse(edits.stdout.trim() || edits.stderr.trim());
-  for (const report of editReports) {
-    assert.ok(report.source);
-    const name = basename(report.source);
-    if (name.endsWith('.ts')) {
-      const fix = report.warnings[0]?.fix;
-      assert.ok(fix, name);
-      const source = files[name];
-      assert.ok(typeof source === 'string', name);
-      const edited = source.slice(0, fix.range[0]) + fix.text + source.slice(fix.range[1]);
-      assert.equal(edited, source.replace('color: #ffffff', 'color: #fff'), name);
-      assert.deepEqual(
-        ts.transpileModule(edited, { fileName: name, reportDiagnostics: true }).diagnostics,
-        [],
-      );
-    }
+  const reports: LintResult[] = JSON.parse(edits.stdout.trim() || edits.stderr.trim());
+  const components = Object.entries(files).filter(([name]) => name.endsWith('.ts'));
+  for (const [name, { input, expected }] of components) {
+    const report = reports.find((entry) => entry.source && basename(entry.source) === name);
+    const fix = report?.warnings[0]?.fix;
+    assert.ok(fix, name);
+    const edited = input.slice(0, fix.range[0]) + fix.text + input.slice(fix.range[1]);
+    assert.equal(edited, expected, name);
+    assert.deepEqual(
+      ts.transpileModule(edited, { fileName: name, reportDiagnostics: true }).diagnostics,
+      [],
+    );
   }
+});
+
+test('Stylelint CLI fixes inline and standalone files idempotently for each dialect', async (context) => {
+  const { cwd, files, run } = await dialectWorkspace(context);
   for (let pass = 0; pass < 2; pass += 1) {
     run(['--fix'], 0);
-    for (const [name, source] of Object.entries(files)) {
-      const expected = source.replace('color: #ffffff', 'color: #fff');
+    for (const [name, { expected }] of Object.entries(files)) {
       assert.equal(await readFile(join(cwd, name), 'utf8'), expected, name);
     }
   }
