@@ -9,7 +9,13 @@ import {
   skippedStyleFixtures,
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
-import { fixtureRules, hexLengthFixDisabled, lint, shortHex } from './utils/stylelint.ts';
+import {
+  fixtureRules,
+  hexLengthFixDisabled,
+  lint,
+  lintPrettier,
+  shortHex,
+} from './utils/stylelint.ts';
 
 for (const { subject, scenario } of skippedStyleFixtures) {
   test(`validation emits no warnings (${subject})`, async () => {
@@ -158,5 +164,18 @@ test('reports the full TypeScript escape for a non-breaking space in CSS', async
   assert.deepEqual(
     [warning.line, warning.column, warning.endColumn],
     [6, column, column + spelling.length],
+  );
+});
+
+test('Prettier reports each SCSS template in TypeScript coordinates', async () => {
+  const { warnings } = await lintPrettier(await readFixture('autofix-formats-inline-scss'), {
+    syntax: 'scss',
+  });
+  assert.deepEqual(
+    warnings.map(({ rule, line, column, endColumn }) => [rule, line, column, endColumn]),
+    [
+      ['angular-inline-styles/prettier', 7, 6, 26],
+      ['angular-inline-styles/prettier', 9, 6, 21],
+    ],
   );
 });

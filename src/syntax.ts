@@ -21,10 +21,15 @@ import {
   rawOffset,
   readLiteral,
 } from './literal.ts';
+import { hostInput, hostPosition } from './positions.ts';
 
 type Block = ReturnType<typeof blockPositions> & { baseline: string; root: Root };
 type Fragment = OffsetRange & { literal: Literal };
-type ParsedLiteral = Literal & { baseline: string };
+type ParsedLiteral = StyleLiteral & {
+  baseline: string;
+  formatted?: { before: string; replacement: string };
+};
+type StyleLiteral = Literal & { inArray: boolean; language: StylesheetLanguage };
 type StylesheetNode = ChildNode | Root;
 type StylesheetSyntax = Required<Syntax<Root>>;
 
@@ -32,17 +37,8 @@ const fragments = new WeakMap<Source, Fragment>();
 const firstOffset = 0;
 const codeUnit = 1;
 
-const hostPosition = (input: Input, offset: number) => {
-  const position = input.fromOffset(offset);
-  if (!position) {
-    throw new RangeError(`Invalid source offset ${offset}`);
-  }
-  const { col: column, line } = position;
-  return { column, line, offset };
-};
-
 // Word and index refer to the decoded CSS. Explicit line and column refer to TypeScript.
-const mapEscapedPositions = (
+const mapLiteralPositions = (
   node: StylesheetNode,
   { end, start }: OffsetRange,
   { literal, positionAt }: Block,
@@ -67,7 +63,7 @@ const mapEscapedPositions = (
   };
 };
 
-const blockPositions = (literal: Literal, input: Input) => {
+const blockPositions = (literal: StyleLiteral, input: Input) => {
   const { body, offsets, start } = literal;
   const local = new postcss.Input(body, { document: input.document, from: input.file, map: false });
   const absolute = (index: number) => {
@@ -85,6 +81,7 @@ const blockPositions = (literal: Literal, input: Input) => {
     input,
     literal,
     local,
+    mapPositions: Boolean(offsets) || /\r(?!\n)/u.test(body),
     positionAt: (index: number) => hostPosition(input, absolute(index)),
   };
 };
@@ -158,15 +155,19 @@ const relocate = (node: StylesheetNode, block: Block, input: Input) => {
   const start = block.indexAt(original.start);
   node.source = { ...original, input, start: block.positionAt(start) };
   const end = mapEnd(node, { source: node.source, start }, block);
-  if (block.literal.offsets) {
-    mapEscapedPositions(node, { end, start }, block);
+  if (block.mapPositions) {
+    mapLiteralPositions(node, { end, start }, block);
   }
 };
 
-const stringifyBlock = (root: Root, inner: StylesheetSyntax, literal: Literal) => {
+const stringifyBlock = (
+  root: Root,
+  syntax: postcss.Stringifier | Syntax | undefined,
+  literal: Literal,
+) => {
   // PostCSS omits the stylesheet's byte order mark when its root is in a document.
   const bom = literal.body.slice(firstOffset, Number(root.source?.input.hasBOM ?? false));
-  return bom + root.toString(inner.stringify);
+  return bom + root.toString(syntax);
 };
 
 const appendBlock = (
@@ -177,8 +178,8 @@ const appendBlock = (
   const { literal } = positions;
   const root = parseBlock(inner, positions);
   document.append(root);
-  const baseline = stringifyBlock(root, inner, literal);
-  root.raws.angularLiteral = { ...literal, baseline };
+  const baseline = stringifyBlock(root, inner.stringify, literal);
+  root.raws.angularLiteral = { ...literal, baseline } satisfies ParsedLiteral;
   const block = { ...positions, baseline, root };
   root.walk((node) => relocate(node, block, positions.input));
   // Root-level rules inspect the decoded sheet.
@@ -188,11 +189,9 @@ const appendBlock = (
 const parseDocument = (
   inner: StylesheetSyntax,
   source: string,
-  options: Pick<postcss.ProcessOptions, 'from'>,
+  { from, language }: Pick<postcss.ProcessOptions, 'from'> & { language: StylesheetLanguage },
 ) => {
-  const input = new postcss.Input(source, { from: options.from, map: false });
-  input.css = source;
-  input.document = source;
+  const input = hostInput(source, from);
   const document = postcss.document();
   document.source = {
     end: hostPosition(input, source.length),
@@ -201,12 +200,43 @@ const parseDocument = (
   };
   document.raws.source = source;
   for (const span of styleLiterals(source)) {
-    appendBlock(document, inner, blockPositions(readLiteral(source, span), input));
+    const literal = { ...readLiteral(source, span), inArray: span.inArray, language };
+    appendBlock(document, inner, blockPositions(literal, input));
   }
   return document;
 };
 
+export const inlineStyle = (root: Root) => {
+  const literal: ParsedLiteral | undefined = root.raws.angularLiteral;
+  const input = root.parent?.source?.input;
+  if (!input || !literal || literal.delimiter !== '`') {
+    return null;
+  }
+  const positionAt = (index: number) => hostPosition(input, literal.start + index);
+  const current = (syntax?: Syntax) => stringifyBlock(root, syntax, literal);
+  const start = hostPosition(input, literal.start);
+  const end = hostPosition(input, literal.end);
+  const fix = (before: string, replacement: string) => {
+    // Stylelint serializes fix.node for editor edits using TypeScript offsets.
+    // Keep the decoded root intact for other rules.
+    const node = postcss.root();
+    node.source = { end, input, start };
+    node.toString = () => replacement;
+    return {
+      apply() {
+        literal.formatted = { before, replacement };
+      },
+      node,
+    };
+  };
+  return { current, end, fix, input, literal, positionAt, start };
+};
+
 const fixedBody = (fixed: string, literal: ParsedLiteral, document: Document) => {
+  // A later fixer may have changed the AST while the formatter was running.
+  if (fixed === literal.formatted?.before) {
+    return literal.formatted.replacement;
+  }
   if (fixed === literal.baseline) {
     return literal.raw;
   }
@@ -223,7 +253,7 @@ const stringifyDocument = (node: Document, builder: Builder, inner: StylesheetSy
   for (const root of node.nodes) {
     const literal: ParsedLiteral = root.raws.angularLiteral;
     builder(source.slice(cursor, literal.start));
-    builder(fixedBody(stringifyBlock(root, inner, literal), literal, node));
+    builder(fixedBody(stringifyBlock(root, inner.stringify, literal), literal, node));
     cursor = literal.end;
   }
   builder(source.slice(cursor));
@@ -234,7 +264,8 @@ export const angularSyntax = (
   language: StylesheetLanguage,
 ): AngularSyntax => ({
   language,
-  parse: (text, options = {}) => parseDocument(inner, String(text), options),
+  parse: (text, options = {}) =>
+    parseDocument(inner, String(text), { from: options.from, language }),
   stringify(node, builder) {
     if (node.type === 'document') {
       return stringifyDocument(node, builder, inner);

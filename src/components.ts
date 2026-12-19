@@ -84,7 +84,7 @@ const separatedElements = function* separatedElements(
   closed: boolean,
 ) {
   for (const [index, token] of tokens.entries()) {
-    if (token.kind !== ts.SyntaxKind.CommaToken) {
+    if (!isArrayBoundary(token)) {
       const element = elements.next().value;
       const endsAtBoundary = isArrayBoundary(tokens[index + tokenStep]);
       // Stop if recovery crossed into other metadata. Only a closed array can resync after a missing comma.
@@ -98,10 +98,7 @@ const separatedElements = function* separatedElements(
   }
 };
 
-const styleExpressions = (value: ts.Expression, file: ts.SourceFile) => {
-  if (!ts.isArrayLiteralExpression(value)) {
-    return [value];
-  }
+const arrayElements = (value: ts.ArrayLiteralExpression, file: ts.SourceFile) => {
   const children = value.getChildren(file);
   const closed = children.some((child) => child.kind === ts.SyntaxKind.CloseBracketToken);
   return separatedElements(value.elements.values(), listTokens(children, file), closed);
@@ -112,10 +109,15 @@ const propertyLiterals = function* propertyLiterals(
   file: ts.SourceFile,
 ) {
   const value = unwrap(prop.initializer);
-  for (const element of styleExpressions(value, file)) {
+  const inArray = ts.isArrayLiteralExpression(value);
+  let elements: Iterable<ts.Expression> = [value];
+  if (inArray) {
+    elements = arrayElements(value, file);
+  }
+  for (const element of elements) {
     const literal = unwrap(element);
     if (ts.isStringLiteralLike(literal)) {
-      yield literal;
+      yield { inArray, literal };
     }
   }
 };
@@ -180,10 +182,11 @@ export const styleLiterals = function* styleLiterals(source: string) {
     false,
     ts.ScriptKind.TS,
   );
-  for (const literal of fileLiterals(file)) {
+  for (const { inArray, literal } of fileLiterals(file)) {
     if (isValidStyleLiteral(literal, file)) {
       yield {
         end: literal.end - delimiterWidth,
+        inArray,
         start: literal.getStart(file) + delimiterWidth,
         value: literal.text,
       };

@@ -15,6 +15,7 @@ const fields = [
   'type',
   'dependencies',
   'peerDependencies',
+  'peerDependenciesMeta',
 ] satisfies (keyof typeof manifest)[];
 const metadata = {
   ...Object.fromEntries(fields.map((field) => [field, manifest[field]])),
@@ -24,6 +25,7 @@ const metadata = {
     './config': './src/config.js',
     './css': './src/css.js',
     './less': './src/less.js',
+    './prettier': './src/prettier.js',
     './scss': './src/scss.js',
   },
   types: './src/css.d.ts',

@@ -3,8 +3,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
+import { component as createComponent } from './utils/component.ts';
 import { readFixture } from './utils/fixtures.ts';
 
 const overrides = {
@@ -13,6 +14,7 @@ const overrides = {
 };
 
 const syntaxImports = `
+import prettierPlugin from 'stylelint-angular-inline-styles/prettier';
 import root from 'stylelint-angular-inline-styles';
 import css from 'stylelint-angular-inline-styles/css';
 import scss from 'stylelint-angular-inline-styles/scss';
@@ -43,7 +45,8 @@ export const syntax = angularInlineStyles().customSyntax satisfies AngularSyntax
 export const language = syntax.language satisfies StylesheetLanguage;
 export default {
   overrides: [
-    angularInlineStyles({ files: ['**/*.ts'], syntax: 'scss' }),
+    angularInlineStyles({ files: ['**/*.ts'], syntax: 'scss', prettier: true }),
+    { files: 'manual.ts', customSyntax: css, plugins: [prettierPlugin], rules: { 'angular-inline-styles/prettier': true } },
     ...[root, css, scss, less].map(customSyntax => ({ files: '**/*.ts', customSyntax })),
   ],
 } satisfies Config;
@@ -84,6 +87,90 @@ const packDistribution = (workspace: string) => {
   return join(workspace, filename);
 };
 
+const runLint = (cwd: string) => (args: string[], expectedStatus: number) => {
+  const result = spawnSync(
+    process.execPath,
+    ['node_modules/stylelint/bin/stylelint.mjs', 'src/example.ts', ...args],
+    { cwd, encoding: 'utf8' },
+  );
+  const output = result.stdout + result.stderr;
+  assert.equal(result.status, expectedStatus, output);
+  return output;
+};
+
+const checkPrettier = async (version: TestContext, cwd: string) => {
+  const lint = runLint(cwd);
+  const source = join(cwd, 'src/example.ts');
+  const input = createComponent('`a{color:red}`');
+  const expected = createComponent('`\n    a {\n      color: red;\n    }\n  `');
+  const helper = `import { angularInlineStyles } from 'stylelint-angular-inline-styles/config';
+export default {
+  rules: { 'color-hex-length': 'short' },
+  overrides: [angularInlineStyles({ prettier: true })]
+};`;
+  const manual = `import prettier from 'stylelint-angular-inline-styles/prettier';
+export default {
+  rules: {},
+  overrides: [{
+    files: ['**/*.ts'],
+    customSyntax: 'stylelint-angular-inline-styles/scss',
+    plugins: [prettier],
+    rules: { 'angular-inline-styles/prettier': true }
+  }]
+};`;
+  const configFile = join(cwd, 'stylelint.config.mjs');
+  await writeFile(configFile, helper);
+  await version.test('explains how to install the optional peer when enabled', async () => {
+    await writeFile(source, input);
+    assert.match(lint([], 1), /npm install -D prettier/u);
+  });
+  for (const range of ['3.2.5', '^3']) {
+    execFileSync('npm', ['install', '--no-audit', '--no-fund', `prettier@${range}`], { cwd });
+    for (const [mode, config] of Object.entries({ helper, manual })) {
+      await writeFile(configFile, config);
+      await version.test(`${mode} with Prettier ${range} suggests a TypeScript edit`, async () => {
+        await writeFile(source, input);
+        const [{ warnings }] = JSON.parse(lint(['--compute-edit-info', '--formatter', 'json'], 2));
+        const [{ fix, rule, line, column }] = warnings;
+        assert.equal(rule, 'angular-inline-styles/prettier');
+        assert.deepEqual([line, column], [6, 12]);
+        const [start, end] = fix.range;
+        assert.equal(input.slice(0, start) + fix.text + input.slice(end), expected);
+      });
+      await version.test(
+        `${mode} with Prettier ${range} fixes only the style and passes a second check`,
+        async () => {
+          await writeFile(source, input);
+          lint(['--fix'], 0);
+          assert.equal(await readFile(source, 'utf8'), expected);
+          lint([], 0);
+        },
+      );
+    }
+    await version.test(`Prettier ${range} reads the TypeScript pragma`, async (context) => {
+      const file = join(cwd, '.prettierrc.json');
+      await writeFile(configFile, helper);
+      await writeFile(file, JSON.stringify({ requirePragma: true }));
+      context.after(() => rm(file));
+      await writeFile(source, input);
+      lint([], 0);
+      const pragma = '/** @format */\n';
+      await writeFile(source, pragma + input);
+      lint(['--fix'], 0);
+      assert.equal(await readFile(source, 'utf8'), pragma + expected);
+    });
+  }
+  await version.test('formatting keeps a disabled color declaration intact', async () => {
+    const disabled = createComponent(
+      '`/* stylelint-disable-next-line color-hex-length */\na{color:#ffffff}`',
+    );
+    await writeFile(configFile, helper);
+    await writeFile(source, disabled);
+    assert.match(lint(['--fix'], 2), /angular-inline-styles\/prettier/u);
+    assert.equal(await readFile(source, 'utf8'), disabled);
+  });
+};
+
 test('the packed npm package works in a consumer project', async (context) => {
   const scenario = 'autofix-escapes-font-family-quotes-in-scss';
   const component = await readFixture(scenario);
@@ -111,6 +198,8 @@ test('the packed npm package works in a consumer project', async (context) => {
           const packageDir = join(cwd, 'node_modules/stylelint-angular-inline-styles');
           const manifest = JSON.parse(await readFile(join(packageDir, 'package.json'), 'utf8'));
           assert.notEqual(manifest.private, true);
+          assert.equal(manifest.peerDependencies.prettier, '^3.2.5');
+          assert.equal(manifest.peerDependenciesMeta.prettier.optional, true);
           assert.equal(manifest.engines.node, '>=20.19.0');
           for (const file of ['README.md', 'LICENSE', 'CHANGELOG.md']) {
             assert.deepEqual(await readFile(join(packageDir, file)), await readFile(file), file);
@@ -129,16 +218,7 @@ assert.equal(css.language, 'css');
           await checkPackageTypes(cwd);
         },
       );
-      const lint = (args: string[], expectedStatus: number) => {
-        const result = spawnSync(
-          process.execPath,
-          ['node_modules/stylelint/bin/stylelint.mjs', 'src/example.ts', ...args],
-          { cwd, encoding: 'utf8' },
-        );
-        const output = result.stdout + result.stderr;
-        assert.equal(result.status, expectedStatus, output);
-        return output;
-      };
+      const lint = runLint(cwd);
       for (const [name, override] of Object.entries(overrides)) {
         const config = `import { angularInlineStyles } from 'stylelint-angular-inline-styles/config';
 export default {
@@ -181,6 +261,7 @@ export default {
           },
         );
       }
+      await checkPrettier(version, cwd);
     });
   }
 });

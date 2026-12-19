@@ -198,9 +198,9 @@ export const rawOffset = (literal: Literal, index: number) => {
 };
 
 export const encodeRange = (fixed: string, literal: Literal, { end, start }: OffsetRange) => {
-  const rawIndex = (index: number) => rawOffset(literal, index);
-  const accepts = spellingCheck(fixed, literal, { end, rawIndex, start });
-  const edited = editedSpelling(fixed, literal, { end, rawIndex, start });
+  const range: MappedRange = { end, rawIndex: (index) => rawOffset(literal, index), start };
+  const accepts = spellingCheck(fixed, literal, range);
+  const edited = editedSpelling(fixed, literal, range);
   if (accepts(edited)) {
     return edited;
   }

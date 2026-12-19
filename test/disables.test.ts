@@ -3,8 +3,10 @@ import test from 'node:test';
 import stylelint from 'stylelint';
 
 import { angularInlineStyles } from '../src/config.ts';
+import { ruleName } from '../src/prettier.ts';
+import { component } from './utils/component.ts';
 import { readFixture } from './utils/fixtures.ts';
-import { fixtureRules, lint } from './utils/stylelint.ts';
+import { fixtureRules, lint, lintPrettier, shortHex } from './utils/stylelint.ts';
 
 test('ignoreDisables reports suppressed colors at their TypeScript positions', async () => {
   const code = await readFixture('reports-invalid-disable-comments');
@@ -102,3 +104,110 @@ for (const syntax of ['css', 'scss', 'less'] as const) {
     ]);
   });
 }
+
+test('a disabled line blocks whole-template edits while enabled diagnostics remain visible', async () => {
+  const input = component(
+    '`a{color:red}\n/* stylelint-disable-next-line angular-inline-styles/prettier */\nb{color:blue}`',
+  );
+  const { warnings } = await lintPrettier(input, { computeEditInfo: true });
+  assert.ok(warnings.some(({ line }) => line === 6));
+  assert.ok(warnings.every(({ line, fix }) => line !== 8 && !fix));
+  assert.equal((await lintPrettier(input, { fix: true })).code, input);
+});
+
+for (const [directive, style] of [
+  ['disable-next-line', '/* stylelint-disable-next-line color-hex-length */\na{color:#ffffff}'],
+  ['disable-line', 'a{color:#ffffff} /* stylelint-disable-line color-hex-length */'],
+  ['a trailing disable', 'a{color:#ffffff} /* stylelint-disable color-hex-length */'],
+  [
+    'a leading enable',
+    '/* stylelint-disable color-hex-length */\n/* stylelint-enable color-hex-length */ a{color:#ffffff}',
+  ],
+]) {
+  test(`formatting preserves the scope of ${directive} for other rules`, async () => {
+    const input = component(`\`${style}\``);
+    const { warnings } = await lintPrettier(input, { computeEditInfo: true, rules: shortHex });
+    assert.ok(warnings.length);
+    assert.ok(warnings.every(({ rule, fix }) => rule === ruleName && !fix));
+    assert.equal((await lintPrettier(input, { fix: true, rules: shortHex })).code, input);
+  });
+}
+
+test('a disable on the opening line does not hide a formatter error on the next line', async () => {
+  const input = component(
+    '`/* stylelint-disable-line angular-inline-styles/prettier */\n  a{color:foo);}`',
+  );
+  const { warnings } = await lintPrettier(input, { computeEditInfo: true });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]?.text ?? '', /Unbalanced parenthesis/u);
+  assert.deepEqual([warnings[0]?.line, warnings[0]?.column], [7, 3]);
+  assert.ok(!warnings[0]?.fix);
+});
+
+test('a disabled invalid style does not produce a formatter error on the preceding line', async () => {
+  const input = component(
+    '`\n/* stylelint-disable-next-line angular-inline-styles/prettier */\na{color:foo);}`',
+  );
+  assert.deepEqual(await lintPrettier(input, { fix: true }), { code: input, warnings: [] });
+});
+
+test('a protected declaration does not block formatting a different template', async () => {
+  const input = component(
+    '[`/* stylelint-disable-next-line color-hex-length */\na{color:#ffffff}`,\n`b{color:red}`]',
+  );
+  const expected = input.replace('b{color:red}', '\n      b {\n        color: red;\n      }\n    ');
+  const { warnings } = await lintPrettier(input, { computeEditInfo: true, rules: shortHex });
+  const edits = warnings.filter(({ fix }) => fix);
+  assert.equal(edits.length, 1);
+  const edit = edits[0]?.fix;
+  assert.ok(edit);
+  assert.equal(input.slice(0, edit.range[0]) + edit.text + input.slice(edit.range[1]), expected);
+  assert.equal((await lintPrettier(input, { fix: true, rules: shortHex })).code, expected);
+});
+
+for (const scope of ['', ' angular-inline-styles/prettier']) {
+  test(`a stylelint-disable${scope} block keeps only enabled formatting diagnostics`, async () => {
+    const input = component(
+      `\`a{color:red}\n/* stylelint-disable${scope} */\nb{color:blue}\n/* stylelint-enable${scope} */\nc{color:green}\``,
+    );
+    const options = { computeEditInfo: true };
+    const { warnings } = await lintPrettier(input, options);
+    assert.deepEqual(
+      warnings.map(({ line }) => line),
+      [6, 10],
+    );
+    assert.ok(warnings.every(({ fix }) => !fix));
+    assert.equal((await lintPrettier(input, { fix: true })).code, input);
+  });
+}
+
+for (const [description, body] of [
+  [
+    'before',
+    'a { color: red; }\n/* stylelint-disable-next-line angular-inline-styles/prettier */\nb{color:foo);}',
+  ],
+  [
+    'after',
+    '/* stylelint-disable-next-line angular-inline-styles/prettier */\nb{color:foo);}\na { color: red; }',
+  ],
+  [
+    'around',
+    'a {\n/* stylelint-disable-next-line angular-inline-styles/prettier */\ncolor:foo);\n}',
+  ],
+]) {
+  test(`a disabled parser failure does not flag valid CSS ${description} it`, async () => {
+    const input = component(`\`${body}\``);
+    assert.deepEqual((await lintPrettier(input)).warnings, []);
+    assert.deepEqual(await lintPrettier(input, { fix: true }), { code: input, warnings: [] });
+  });
+}
+
+test('an active parser failure remains visible alongside a disabled declaration', async () => {
+  const input = component(
+    '`/* stylelint-disable-next-line angular-inline-styles/prettier */\na{color:red}\nb{color:foo);}`',
+  );
+  const { warnings } = await lintPrettier(input);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0]?.line, 8);
+  assert.match(warnings[0]?.text ?? '', /Unbalanced parenthesis/u);
+});

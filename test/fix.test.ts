@@ -12,7 +12,13 @@ import {
   skippedStyleFixtures,
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
-import { fixtureRules, hexLengthFixDisabled, lint, shortHex } from './utils/stylelint.ts';
+import {
+  fixtureRules,
+  hexLengthFixDisabled,
+  lint,
+  lintPrettier,
+  shortHex,
+} from './utils/stylelint.ts';
 
 for (const { subject, scenario } of skippedStyleFixtures) {
   test(`autofix leaves the component unchanged (${subject})`, async () => {
@@ -103,3 +109,19 @@ for (const [description, source] of [
     assert.equal((await lint(source, shortHex, { fix: true })).code, source);
   });
 }
+
+test('Prettier formats SCSS templates once and preserves delimiters and surrounding TypeScript', async () => {
+  const scenario = 'autofix-formats-inline-scss';
+  const expected = await readFixture(scenario, 'expected');
+  const options = { fix: true, syntax: 'scss' } as const;
+  const { code } = await lintPrettier(await readFixture(scenario), options);
+  assert.equal(code, expected);
+  assert.deepEqual(await lintPrettier(code, options), { code: expected, warnings: [] });
+});
+
+test('formatting preserves a next-line directive targeting the following template', async () => {
+  const input = component(
+    '[`/* stylelint-disable-next-line color-hex-length */`,\n`a{color:#ffffff}`]',
+  );
+  assert.equal((await lintPrettier(input, { fix: true, rules: shortHex })).code, input);
+});

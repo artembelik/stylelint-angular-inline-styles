@@ -165,3 +165,51 @@ test('a second ESLint, Prettier and Stylelint pass leaves components and stylesh
   ws.run('prettier', ['--check', ...allFiles]);
   ws.run('stylelint', allFiles);
 });
+
+for (const firstTool of ['stylelint', 'prettier']) {
+  test(`inline formatting works with stylelint-prettier when ${firstTool} runs first`, async (context) => {
+    const ws = await workspace(context);
+    await ws.write(
+      'stylelint.config.mjs',
+      `
+    import { angularInlineStyles } from '../src/config.ts';
+    import prettier from 'stylelint-prettier';
+    export default {
+      plugins: [prettier],
+      rules: { 'color-hex-length': 'short', 'prettier/prettier': true },
+      overrides: ['css','scss','less'].map(syntax => angularInlineStyles({
+        syntax, files: ['*.' + syntax + '.ts'], prettier: true
+      })),
+    };
+  `,
+    );
+    await ws.write(
+      '.prettierrc.json',
+      JSON.stringify({
+        singleQuote: true,
+        overrides: [{ files: '*.less.ts', options: { embeddedLanguageFormatting: 'off' } }],
+      }),
+    );
+    const files = ['a.css.ts', 'b.scss.ts', 'c.less.ts', 'external.css'];
+    await ws.write('a.css.ts', component('`a{color:#ffffff}`'));
+    await ws.write('b.scss.ts', component('`$gap:1px;a{gap:$gap}`'));
+    await ws.write('c.less.ts', component('`@gap:1px;a{gap:@gap}`'));
+    await ws.write('external.css', 'a{color:#ffffff}');
+    if (firstTool === 'prettier') {
+      ws.run('prettier', ['--write', ...files]);
+    }
+    ws.run('stylelint', ['--fix', ...files]);
+    const first = await Promise.all(files.map(ws.read));
+    assert.deepEqual(first, [
+      component('`\n    a {\n      color: #fff;\n    }\n  `'),
+      component('`\n    $gap: 1px;\n    a {\n      gap: $gap;\n    }\n  `'),
+      component('`\n    @gap: 1px;\n    a {\n      gap: @gap;\n    }\n  `'),
+      'a {\n  color: #fff;\n}\n',
+    ]);
+    ws.run('prettier', ['--write', ...files]);
+    assert.deepEqual(await Promise.all(files.map(ws.read)), first);
+    ws.run('stylelint', ['--fix', ...files]);
+    assert.deepEqual(await Promise.all(files.map(ws.read)), first);
+    ws.run('stylelint', files);
+  });
+}

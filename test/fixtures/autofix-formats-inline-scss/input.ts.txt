@@ -1,0 +1,12 @@
+import { Component as View } from '@angular/core';
+
+@View({
+  selector: '',
+  template: '',
+  styles: [
+    `$gap:1px;a{gap:$gap}`,
+    'b{color:red}',
+    `c{content:"\`"}`,
+  ] as const,
+})
+export class Example {}

@@ -26,3 +26,14 @@ test('config rejects an unsupported style language', () => {
   // @ts-expect-error JavaScript callers can pass an unsupported syntax.
   assert.throws(() => angularInlineStyles({ syntax: 'stylus' }), /Expected syntax/u);
 });
+
+test('config only registers the Prettier plugin when requested', () => {
+  assert.deepEqual(Object.keys(angularInlineStyles({ prettier: false })), [
+    'customSyntax',
+    'files',
+  ]);
+  const override = angularInlineStyles({ prettier: true });
+  assert.ok('plugins' in override);
+  assert.equal(override.plugins.length, 1);
+  assert.deepEqual(override.rules, { 'angular-inline-styles/prettier': true });
+});

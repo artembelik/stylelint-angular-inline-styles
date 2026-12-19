@@ -2,10 +2,12 @@ import type { Document, Syntax } from 'postcss';
 
 import { createRequire } from 'node:module';
 
+import prettierPlugin, { ruleName } from './prettier.ts';
 import { angularSyntax } from './syntax.ts';
 
 export type AngularInlineStylesOptions = {
   files?: string | string[];
+  prettier?: boolean;
   syntax?: StylesheetLanguage;
 };
 export type AngularSyntax = Required<Syntax<Document>> & { language: StylesheetLanguage };
@@ -21,11 +23,16 @@ const parsers = new Map<StylesheetLanguage, string>([
 
 export const angularInlineStyles = ({
   files = ['**/*.ts'],
+  prettier = false,
   syntax = 'css',
 }: AngularInlineStylesOptions = {}) => {
   const parser = parsers.get(syntax);
   if (!parser) {
     throw new TypeError(`Expected syntax to be one of: ${[...parsers.keys()].join(', ')}`);
   }
-  return { customSyntax: angularSyntax(require(parser), syntax), files };
+  const override = { customSyntax: angularSyntax(require(parser), syntax), files };
+  if (prettier) {
+    return { ...override, plugins: [prettierPlugin], rules: { [ruleName]: true as const } };
+  }
+  return override;
 };
