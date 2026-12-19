@@ -33,6 +33,7 @@ const readMissingComma: typeof readFixture = async (scenario, file) => {
 export const skippedStyleFixtures = [
   { scenario: 'skips-component-without-styles', subject: 'component without styles' },
   { scenario: 'skips-styles-from-constant', subject: 'styles from constant' },
+  { scenario: 'skips-template-from-constant', subject: 'style template from constant' },
   { scenario: 'skips-commented-out-styles', subject: 'commented-out styles' },
   {
     scenario: 'skips-unterminated-single-quoted-style',

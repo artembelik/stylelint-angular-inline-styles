@@ -130,7 +130,3 @@ Install the [Stylelint extension](https://marketplace.visualstudio.com/items?ite
   }
 }
 ```
-
-## TODO
-
-- [ ] Support linting and autofixing inline styles referenced by a constant, e.g. `@Component({ styles: inlineStyles })`.

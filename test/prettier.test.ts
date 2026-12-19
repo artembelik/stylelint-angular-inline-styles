@@ -10,6 +10,7 @@ import css from '../src/css.ts';
 import prettierPlugin, { ruleName } from '../src/prettier.ts';
 import { component } from './utils/component.ts';
 import { applySuggestedEdits } from './utils/edits.ts';
+import { readFixture } from './utils/fixtures.ts';
 import { createPrettierLint, type LintMode, shortHex } from './utils/stylelint.ts';
 import { createWorkspace } from './utils/workspace.ts';
 
@@ -58,6 +59,13 @@ test('the plugin skips non-Angular roots and ordinary strings', async (context) 
   assert.equal(report.code, code);
   // eslint-disable-next-line no-template-curly-in-string -- The input includes a dynamic template.
   const input = component('[\'a{color:red}\',"b{color:red}",``,`  `,`c{color:${theme}}`]');
+  assert.deepEqual(await lintPrettier(input, { fix: true }), { code: input, warnings: [] });
+});
+
+test('skips a style template referenced through a constant', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
+  const input = await readFixture('skips-template-from-constant');
+  assert.deepEqual((await lintPrettier(input, { computeEditInfo: true })).warnings, []);
   assert.deepEqual(await lintPrettier(input, { fix: true }), { code: input, warnings: [] });
 });
 
