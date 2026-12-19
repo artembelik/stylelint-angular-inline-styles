@@ -15,6 +15,7 @@
   "keywords": [
     "angular",
     "stylelint",
+    "prettier",
     "postcss",
     "css",
     "scss",
