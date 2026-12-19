@@ -12,7 +12,7 @@ Stylelint custom syntax for inline styles in Angular `@Component({ styles })` st
 │   └── syntax.ts        # Parses embedded styles with PostCSS and writes fixes back to TypeScript
 ├── test/                # node:test suites run directly from this directory
 │   ├── *.test.ts        # Unit, Stylelint validation, autofix, editor edit, CLI, and npm archive tests
-│   ├── fixtures/        # Angular components grouped by behavior, with input.ts and optional expected.ts
+│   ├── fixtures/        # Angular components grouped by behavior, with input.ts.txt and optional expected.ts.txt
 │   └── utils/           # Create test components, read fixtures, and run Stylelint
 ├── scripts/             # build.ts assembles the npm package and defines its public exports
 ├── dist/                # Generated npm package ready to pack

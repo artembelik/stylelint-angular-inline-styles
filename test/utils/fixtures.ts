@@ -9,7 +9,7 @@ import { shortHex } from './stylelint.ts';
 const directoryName = (behavior: string) => behavior.toLowerCase().replaceAll(' ', '-');
 
 export const readFixture = (scenario: string, file: 'expected' | 'input' = 'input') =>
-  readFile(new URL(`../fixtures/${scenario}/${file}.ts`, import.meta.url), 'utf8');
+  readFile(new URL(`../fixtures/${scenario}/${file}.ts.txt`, import.meta.url), 'utf8');
 
 export const readCrlfFixture: typeof readFixture = async (scenario, file) =>
   (await readFixture(scenario, file)).replaceAll(/\r?\n/gu, '\r\n');

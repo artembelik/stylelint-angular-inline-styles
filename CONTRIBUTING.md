@@ -32,12 +32,14 @@ Name each test for the expected behavior and the condition that triggers it. Par
 
 Use the [component helper](test/utils/component.ts) for inline test cases. For example, `component("':host { color: red; }'")` creates an Angular component with that string literal as its `styles` property.
 
-For file-based tests, follow the [example fixture](test/fixtures/autofix-shortens-hex-color/input.ts) and name the directory after the behavior it checks. Put the component in `input.ts` and the complete autofixed component in `expected.ts`. If the file should stay unchanged, compare the result with `input.ts`.
+For file-based tests, follow the [example fixture](test/fixtures/autofix-shortens-hex-color/input.ts.txt) and name the directory after the behavior it checks. Put the component in `input.ts.txt` and the complete autofixed component in `expected.ts.txt`. If the file should stay unchanged, compare the result with `input.ts.txt`.
+
+Keep the `.txt` suffix so CodeQL skips fixtures that intentionally contain invalid TypeScript.
 
 Test each Stylelint mode independently using the same fixtures:
 
-- `validation.test.ts` checks the reported rules and their positions in `input.ts`.
-- `edit-info.test.ts` applies the suggested edits from `computeEditInfo` to `input.ts` and compares the result with `expected.ts`.
+- `validation.test.ts` checks the reported rules and their positions in `input.ts.txt`.
+- `edit-info.test.ts` applies the suggested edits from `computeEditInfo` to `input.ts.txt` and compares the result with `expected.ts.txt`.
 - `fix.test.ts` runs `fix: true` on a fresh copy of the input and compares the whole file with the same expected result.
 
 In CLI and installation tests, give independent modes their own tests or subtests. Keep consecutive runs together when the behavior depends on an earlier run, such as cache invalidation or a second fix producing no changes.
