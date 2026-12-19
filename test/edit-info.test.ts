@@ -1,27 +1,60 @@
-import type { Warning } from 'stylelint';
-
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { angularInlineStyles } from '../src/config.ts';
 import { component } from './utils/component.ts';
-import { escapedLiteralFixtures, readFixture, recoveredStyleFixtures } from './utils/fixtures.ts';
+import { applySuggestedEdits } from './utils/edits.ts';
 import {
+  escapedLiteralFixtures,
+  hexColorFixtures,
+  readFixture,
+  skippedStyleFixtures,
+  unclosedBlockFixtures,
+} from './utils/fixtures.ts';
+import {
+  createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
   lint,
-  lintPrettier,
   shortHex,
 } from './utils/stylelint.ts';
 
-const applySuggestedEdits = (input: string, warnings: Warning[]) => {
-  let edited = input;
-  for (const { fix } of [...warnings].reverse()) {
-    assert.ok(fix);
-    const [start, end] = fix.range;
-    edited = edited.slice(0, start) + fix.text + edited.slice(end);
-  }
-  return edited;
-};
+for (const { subject, scenario } of skippedStyleFixtures) {
+  test(`editor reports no warnings or edits (${subject})`, async () => {
+    const input = await readFixture(scenario);
+    assert.deepEqual((await lint(input, shortHex, { computeEditInfo: true })).warnings, []);
+  });
+}
+
+for (const { position, scenario } of unclosedBlockFixtures) {
+  test(`editor suggests no edits when the ${position} CSS block is unclosed`, async () => {
+    const input = await readFixture(scenario);
+    const { warnings } = await lint(input, shortHex, { computeEditInfo: true });
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0]?.rule, 'CssSyntaxError');
+    assert.ok(!warnings[0].fix);
+  });
+}
+
+test('editor suggests no edits for valid inline styles', async () => {
+  const input = await readFixture('validation-accepts-valid-styles');
+  assert.deepEqual((await lint(input, fixtureRules, { computeEditInfo: true })).warnings, []);
+});
+
+for (const syntax of ['css', 'scss', 'less'] as const) {
+  test(`${syntax} editor edits respect Stylelint disable directives`, async () => {
+    const scenario = 'autofix-respects-stylelint-directives';
+    const input = await readFixture(scenario);
+    const { customSyntax } = angularInlineStyles({ syntax });
+    const { warnings } = await lint(input, fixtureRules, { customSyntax, computeEditInfo: true });
+    const edits = warnings.filter(({ fix }) => fix);
+    assert.deepEqual(
+      edits.map(({ line }) => line),
+      [11, 14],
+    );
+    assert.equal(applySuggestedEdits(input, edits), await readFixture(scenario, 'expected'));
+  });
+}
 
 test('applies the suggested hex color edit to the original component', async () => {
   const scenario = 'autofix-shortens-hex-color';
@@ -55,23 +88,39 @@ for (const { behavior, scenario, rules, read } of escapedLiteralFixtures) {
   });
 }
 
-for (const { condition, scenario, positions, read = readFixture } of recoveredStyleFixtures) {
+for (const { condition, scenario, positions, read, syntax } of hexColorFixtures) {
   test(`suggested edits shorten hex colors ${condition}`, async () => {
     const input = await read(scenario);
-    const { warnings } = await lint(input, shortHex, { computeEditInfo: true });
-    assert.equal(warnings.length, positions.length);
+    const { warnings } = await lint(input, shortHex, {
+      customSyntax: syntax,
+      computeEditInfo: true,
+    });
+    assert.deepEqual(
+      warnings.map(({ rule }) => rule),
+      positions.map(() => 'color-hex-length'),
+    );
     assert.equal(applySuggestedEdits(input, warnings), await read(scenario, 'expected'));
   });
 }
 
-test('Prettier edits reproduce the complete fixed component from the original SCSS', async () => {
+test('Prettier edits reproduce the complete fixed component from the original SCSS', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const scenario = 'autofix-formats-inline-scss';
   const input = await readFixture(scenario);
   const { warnings } = await lintPrettier(input, { syntax: 'scss', computeEditInfo: true });
-  assert.equal(applySuggestedEdits(input, warnings), await readFixture(scenario, 'expected'));
+  const edits = warnings.filter(({ fix }) => fix);
+  assert.deepEqual(
+    edits.map(({ fix }) => {
+      assert.ok(fix);
+      return input.slice(...fix.range);
+    }),
+    ['$gap:1px;a{gap:$gap}', 'c{content:"\\`"}'],
+  );
+  assert.equal(applySuggestedEdits(input, edits), await readFixture(scenario, 'expected'));
 });
 
-test('two formatting diagnostics in a template share one editor edit', async () => {
+test('two formatting diagnostics in a template share one editor edit', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const input = component('`\n    a {\n      color:red;\n      margin:0;\n    }\n  `');
   const { warnings } = await lintPrettier(input, { computeEditInfo: true });
   assert.deepEqual(
@@ -89,7 +138,8 @@ test('two formatting diagnostics in a template share one editor edit', async () 
   );
 });
 
-test('a color edit prevents overlapping formatting edits only in its own template', async () => {
+test('a color edit prevents overlapping formatting edits only in its own template', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const input = component('[`a{color:#ffffff}`, `b{color:red}`]');
   const { warnings } = await lintPrettier(input, { computeEditInfo: true, rules: shortHex });
   const edits = warnings.filter(({ fix }) => fix);

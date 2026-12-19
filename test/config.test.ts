@@ -28,10 +28,10 @@ test('config rejects an unsupported style language', () => {
 });
 
 test('config only registers the Prettier plugin when requested', () => {
-  assert.deepEqual(Object.keys(angularInlineStyles({ prettier: false })), [
-    'customSyntax',
-    'files',
-  ]);
+  for (const config of [angularInlineStyles(), angularInlineStyles({ prettier: false })]) {
+    assert.ok(!('plugins' in config));
+    assert.ok(!('rules' in config));
+  }
   const override = angularInlineStyles({ prettier: true });
   assert.ok('plugins' in override);
   assert.equal(override.plugins.length, 1);

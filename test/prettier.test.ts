@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import process from 'node:process';
 import test, { type TestContext } from 'node:test';
-import { format } from 'prettier';
+import { type Config, format } from 'prettier';
 import stylelint from 'stylelint';
 
-import { styleLiterals } from '../src/components.ts';
-import { angularInlineStyles } from '../src/config.ts';
 import css from '../src/css.ts';
 import prettierPlugin, { ruleName } from '../src/prettier.ts';
 import { component } from './utils/component.ts';
-import { lintPrettier, shortHex } from './utils/stylelint.ts';
+import { applySuggestedEdits } from './utils/edits.ts';
+import { createPrettierLint, type LintMode, shortHex } from './utils/stylelint.ts';
+import { createWorkspace } from './utils/workspace.ts';
 
 const unformatted = component('`a{color:red}`');
 const formatted = component('`\n    a {\n      color: red;\n    }\n  `');
@@ -22,25 +22,33 @@ const manualConfig = {
 };
 
 const prettierWorkspace = async (context: TestContext) => {
-  const cwd = await mkdtemp(join(tmpdir(), 'angular-format-'));
-  context.after(() => rm(cwd, { force: true, recursive: true }));
+  const cwd = await createWorkspace(context);
   const codeFilename = join(cwd, 'example.ts');
   return {
     cwd,
-    config: join(cwd, '.prettierrc.json'),
-    lint: (
-      code: string,
-      mode: Pick<stylelint.LinterOptions, 'computeEditInfo' | 'fix'> = { fix: true },
-    ) => stylelint.lint({ code, codeFilename, config: manualConfig, ...mode }),
+    writeConfig: (options: Config) =>
+      writeFile(join(cwd, '.prettierrc.json'), JSON.stringify(options)),
+    lint: (code: string, mode: LintMode = { fix: true }) =>
+      stylelint.lint({ code, codeFilename, config: manualConfig, ...mode }),
   };
 };
 
-test('the plugin works with manual customSyntax and no filename', async () => {
-  const { code } = await stylelint.lint({ code: unformatted, config: manualConfig, fix: true });
-  assert.equal(code, formatted);
+test('the plugin works with manual customSyntax and no filename', async (context) => {
+  // Without a filename Prettier resolves its configuration from the working directory.
+  const cwd = await createWorkspace(context);
+  await writeFile(join(cwd, '.prettierrc.json'), '{}');
+  const previous = process.cwd();
+  process.chdir(cwd);
+  try {
+    const { code } = await stylelint.lint({ code: unformatted, config: manualConfig, fix: true });
+    assert.equal(code, formatted);
+  } finally {
+    process.chdir(previous);
+  }
 });
 
-test('the plugin skips non-Angular roots and ordinary strings', async () => {
+test('the plugin skips non-Angular roots and ordinary strings', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const code = 'a{color:red}';
   const report = await stylelint.lint({
     code,
@@ -54,24 +62,29 @@ test('the plugin skips non-Angular roots and ordinary strings', async () => {
 });
 
 const longStyle = '`a{font-family:SomeNameHere,OtherName,ThirdName,sans-serif}`';
-for (const [description, styles] of [
-  ['a single template', longStyle],
-  ['array entries', `[${longStyle}, ${longStyle}]`],
+for (const [description, styles, count] of [
+  ['a single template', longStyle, 1],
+  ['array entries', `[${longStyle}, ${longStyle}]`, 2],
 ] as const) {
   test(`matches Angular wrapping for ${description}`, async (context) => {
-    const { config, lint } = await prettierWorkspace(context);
+    const { lint, writeConfig } = await prettierWorkspace(context);
     const code = component(styles);
     const options = { printWidth: 40 };
-    await writeFile(config, JSON.stringify(options));
+    await writeConfig(options);
     const expected = await format(code, { ...options, parser: 'typescript' });
     const actual = await lint(code);
-    const bodies = (source: string) => [...styleLiterals(source)].map(({ value }) => value);
-    assert.deepEqual(bodies(actual.code ?? ''), bodies(expected));
+    const templates = expected.match(/`[^`]*`/gu) ?? [];
+    assert.equal(templates.length, count);
+    let expectedCode = code;
+    for (const template of templates) {
+      expectedCode = expectedCode.replace(longStyle, template);
+    }
+    assert.equal(actual.code, expectedCode);
   });
 }
 
 test('rechecks TypeScript overrides, EditorConfig and plugins when linting again', async (context) => {
-  const { cwd, config, lint } = await prettierWorkspace(context);
+  const { cwd, lint, writeConfig } = await prettierWorkspace(context);
   await writeFile(
     join(cwd, '.editorconfig'),
     'root = true\n[*]\nindent_style = tab\nend_of_line = crlf\n',
@@ -85,40 +98,21 @@ test('rechecks TypeScript overrides, EditorConfig and plugins when linting again
     export default {};
   `,
   );
-  await writeFile(
-    config,
-    JSON.stringify({
-      plugins: ['./plugin.mjs'],
-      overrides: [{ files: '*.ts', options: { embeddedLanguageFormatting: 'off' } }],
-    }),
-  );
+  await writeConfig({
+    plugins: ['./plugin.mjs'],
+    overrides: [{ files: '*.ts', options: { embeddedLanguageFormatting: 'off' } }],
+  });
   const first = await lint(unformatted);
   assert.equal(first.code, component('`\r\n\t\ta {\r\n\t\t\tcolor: red;\r\n\t\t}\r\n\t`'));
   assert.equal(await readFile(join(cwd, 'loaded'), 'utf8'), process.version);
-  await writeFile(
-    config,
-    JSON.stringify({
-      overrides: [{ files: '*.ts', options: { useTabs: false, tabWidth: 2, endOfLine: 'lf' } }],
-    }),
-  );
+  await writeConfig({
+    overrides: [{ files: '*.ts', options: { useTabs: false, tabWidth: 2, endOfLine: 'lf' } }],
+  });
   assert.equal((await lint(unformatted)).code, formatted);
 });
 
-test('respects .prettierignore without suppressing ordinary Stylelint rules', async () => {
-  const input = component('`a{color:#ffffff}`');
-  const report = await stylelint.lint({
-    code: input,
-    codeFilename: 'test/fixtures/ignored.ts',
-    config: {
-      overrides: [angularInlineStyles({ prettier: true })],
-      rules: shortHex,
-    },
-    fix: true,
-  });
-  assert.equal(report.code, input.replace('#ffffff', '#fff'));
-});
-
-test('keeps a color fix alongside formatting across multiple components', async () => {
+test('keeps a color fix alongside formatting across multiple components', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const first = component('`a{color:#ffffff}`');
   const another = '@Component({styles:`b{color:red}`}) export class Other {}';
   const input = first + another;
@@ -131,7 +125,8 @@ test('keeps a color fix alongside formatting across multiple components', async 
   assert.deepEqual(await lintPrettier(expected, options), { code: expected, warnings: [] });
 });
 
-test('reports Prettier errors without changing invalid styles or skipping other templates', async () => {
+test('reports Prettier errors without changing invalid styles or skipping other templates', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const input = component('[`a{color:foo);}`, `b{color:red}`]');
   const { code, warnings } = await lintPrettier(input, { fix: true });
   assert.equal(
@@ -143,13 +138,19 @@ test('reports Prettier errors without changing invalid styles or skipping other 
   assert.equal(warnings[0]?.column, 13);
 });
 
-test('disableFix preserves diagnostics and suppresses both kinds of fixes', async () => {
+test('disableFix preserves diagnostics and suppresses both kinds of fixes', async (context) => {
+  const { cwd } = await prettierWorkspace(context);
   const config = {
     ...manualConfig,
     rules: { [ruleName]: [true, { disableFix: true, severity: 'warning' as const }] },
   };
   for (const mode of [{ fix: true }, { computeEditInfo: true }]) {
-    const result = await stylelint.lint({ code: unformatted, config, ...mode });
+    const result = await stylelint.lint({
+      code: unformatted,
+      codeFilename: join(cwd, 'example.ts'),
+      config,
+      ...mode,
+    });
     const warning = result.results[0]?.warnings[0];
     assert.equal(warning?.severity, 'warning');
     assert.ok(!warning?.fix);
@@ -157,7 +158,8 @@ test('disableFix preserves diagnostics and suppresses both kinds of fixes', asyn
   }
 });
 
-test('reports spaces after an escaped character in the original TypeScript', async () => {
+test('reports spaces after an escaped character in the original TypeScript', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const input = formatted.replace('color: red;', 'co\\u006cor:red;');
   const { warnings } = await lintPrettier(input);
   assert.equal(warnings.length, 1);
@@ -166,21 +168,22 @@ test('reports spaces after an escaped character in the original TypeScript', asy
   assert.match(warnings[0]?.text ?? '', /Insert "·"/u);
 });
 
-test('preserves the style BOM in full and individual edits', async () => {
+test('preserves the style BOM in full and individual edits', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   for (const bom of ['\uFEFF', '\\uFEFF']) {
     const input = unformatted.replace('a{', `${bom}a{`);
     const expected = formatted.replace('`\n', `\`${bom}\n`);
     const { warnings } = await lintPrettier(input, { computeEditInfo: true });
-    const edit = warnings[0]?.fix;
-    assert.ok(edit);
-    assert.equal(input.slice(0, edit.range[0]) + edit.text + input.slice(edit.range[1]), expected);
+    const edits = warnings.filter(({ fix }) => fix);
+    assert.equal(edits.length, 1);
+    assert.equal(applySuggestedEdits(input, edits), expected);
     assert.deepEqual(await lintPrettier(input, { fix: true }), { code: expected, warnings: [] });
   }
 });
 
 test('formats escaped templates with physical CRLFs and no spurious carriage return escapes', async (context) => {
-  const { config, lint } = await prettierWorkspace(context);
-  await writeFile(config, JSON.stringify({ endOfLine: 'auto' }));
+  const { lint, writeConfig } = await prettierWorkspace(context);
+  await writeConfig({ endOfLine: 'auto' });
   const code = component('`a{content:"\\`"}`', '\r\n');
   const expected = component('`\r\n    a {\r\n      content: "\\`";\r\n    }\r\n  `', '\r\n');
   const result = await lint(code);
@@ -194,8 +197,8 @@ for (const [option, skipped, enabled] of [
   ['checkIgnorePragma', '/** @noformat */\n', ''],
 ] as const) {
   test(`${option} uses the TypeScript file header for all templates`, async (context) => {
-    const { config, lint } = await prettierWorkspace(context);
-    await writeFile(config, JSON.stringify({ [option]: true }));
+    const { lint, writeConfig } = await prettierWorkspace(context);
+    await writeConfig({ [option]: true });
     const input = skipped + component('[`a{color:red}`, `b{color:blue}`]');
     assert.equal((await lint(input)).code, input);
     assert.deepEqual((await lint(input, { computeEditInfo: true })).results[0]?.warnings, []);
@@ -204,24 +207,22 @@ for (const [option, skipped, enabled] of [
 }
 
 test('LF fixes physical CRLFs in an otherwise formatted escaped template', async (context) => {
-  const { config, lint } = await prettierWorkspace(context);
-  await writeFile(config, JSON.stringify({ endOfLine: 'lf' }));
+  const { lint, writeConfig } = await prettierWorkspace(context);
+  await writeConfig({ endOfLine: 'lf' });
   const body = '\n    a {\n      color: r\\u0065d;\n    }\n  ';
   const input = component(`\`${body.replaceAll('\n', '\r\n')}\``, '\r\n');
   const expected = component(`\`${body}\``, '\r\n');
   const { results } = await lint(input, { computeEditInfo: true });
   const edits = results[0]?.warnings.filter(({ fix }) => fix);
   assert.equal(edits?.length, 1);
-  const edit = edits[0]?.fix;
-  assert.ok(edit);
-  assert.equal(input.slice(0, edit.range[0]) + edit.text + input.slice(edit.range[1]), expected);
+  assert.equal(applySuggestedEdits(input, edits), expected);
   assert.equal((await lint(input)).code, expected);
   assert.deepEqual((await lint(expected, {})).results[0]?.warnings, []);
 });
 
 test('maps a parser error location through TypeScript escapes', async (context) => {
-  const { config, cwd, lint } = await prettierWorkspace(context);
-  await writeFile(config, JSON.stringify({ plugins: ['./plugin.mjs'] }));
+  const { cwd, lint, writeConfig } = await prettierWorkspace(context);
+  await writeConfig({ plugins: ['./plugin.mjs'] });
   await writeFile(
     join(cwd, 'plugin.mjs'),
     `export default { parsers: { css: {
@@ -250,8 +251,8 @@ test('maps a parser error location through TypeScript escapes', async (context) 
 });
 
 test('CR formatting keeps TypeScript positions in this and subsequent templates', async (context) => {
-  const { config, cwd } = await prettierWorkspace(context);
-  await writeFile(config, JSON.stringify({ endOfLine: 'cr' }));
+  const { cwd, writeConfig } = await prettierWorkspace(context);
+  await writeConfig({ endOfLine: 'cr' });
   const options = {
     codeFilename: join(cwd, 'example.ts'),
     config: { ...manualConfig, rules: { ...manualConfig.rules, 'color-no-invalid-hex': true } },

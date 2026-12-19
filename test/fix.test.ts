@@ -3,7 +3,6 @@ import test from 'node:test';
 import ts from 'typescript';
 
 import { angularInlineStyles } from '../src/config.ts';
-import css from '../src/css.ts';
 import { component } from './utils/component.ts';
 import {
   escapedLiteralFixtures,
@@ -13,10 +12,10 @@ import {
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
 import {
+  createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
   lint,
-  lintPrettier,
   shortHex,
 } from './utils/stylelint.ts';
 
@@ -35,7 +34,7 @@ for (const { position, scenario } of unclosedBlockFixtures) {
   });
 }
 
-for (const { condition, scenario, read = readFixture, syntax = css } of hexColorFixtures) {
+for (const { condition, scenario, read, syntax } of hexColorFixtures) {
   test(`autofix shortens hex colors ${condition}`, async () => {
     const input = await read(scenario);
     const expected = await read(scenario, 'expected');
@@ -45,13 +44,6 @@ for (const { condition, scenario, read = readFixture, syntax = css } of hexColor
     assert.equal((await lint(fixed.code, shortHex, options)).code, expected);
   });
 }
-
-test('autofix recovers after a missing comma between template and styles', async () => {
-  const scenario = 'autofix-after-missing-comma-before-styles';
-  const input = await readFixture(scenario);
-  const expected = await readFixture(scenario, 'expected');
-  assert.equal((await lint(input, shortHex, { fix: true })).code, expected);
-});
 
 for (const { behavior, scenario, rules: configRules, read } of escapedLiteralFixtures) {
   test(`autofix ${behavior}`, async () => {
@@ -110,7 +102,8 @@ for (const [description, source] of [
   });
 }
 
-test('Prettier formats SCSS templates once and preserves delimiters and surrounding TypeScript', async () => {
+test('Prettier formats SCSS templates once and preserves delimiters and surrounding TypeScript', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const scenario = 'autofix-formats-inline-scss';
   const expected = await readFixture(scenario, 'expected');
   const options = { fix: true, syntax: 'scss' } as const;
@@ -119,7 +112,8 @@ test('Prettier formats SCSS templates once and preserves delimiters and surround
   assert.deepEqual(await lintPrettier(code, options), { code: expected, warnings: [] });
 });
 
-test('formatting preserves a next-line directive targeting the following template', async () => {
+test('formatting preserves a next-line directive targeting the following template', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const input = component(
     '[`/* stylelint-disable-next-line color-hex-length */`,\n`a{color:#ffffff}`]',
   );

@@ -36,11 +36,15 @@ For file-based tests, follow the [example fixture](test/fixtures/autofix-shorten
 
 Keep the `.txt` suffix so CodeQL skips fixtures that intentionally contain invalid TypeScript.
 
+Add a case to the matching [fixture list](test/utils/fixtures.ts). Set `scenario` to the directory name so you can reword the test without renaming files. For example, a new `hexColorFixtures` entry supplies the condition and expected TypeScript positions to all three modes. Set `syntax` or `read` when the case needs a different parser or line endings.
+
 Test each Stylelint mode independently using the same fixtures:
 
 - `validation.test.ts` checks the reported rules and their positions in `input.ts.txt`.
 - `edit-info.test.ts` applies the suggested edits from `computeEditInfo` to `input.ts.txt` and compares the result with `expected.ts.txt`.
 - `fix.test.ts` runs `fix: true` on a fresh copy of the input and compares the whole file with the same expected result.
+
+Use [applySuggestedEdits](test/utils/edits.ts) with the warnings that should carry edits. It checks ranges and applies edits from right to left. Use [createPrettierLint](test/utils/stylelint.ts) for formatting cases so changes to the repository’s Prettier config do not affect expected output.
 
 In CLI and installation tests, give independent modes their own tests or subtests. Keep consecutive runs together when the behavior depends on an earlier run, such as cache invalidation or a second fix producing no changes.
 

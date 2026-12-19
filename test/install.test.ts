@@ -1,12 +1,15 @@
+import type { LintResult } from 'stylelint';
+
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
 import { component as createComponent } from './utils/component.ts';
+import { applySuggestedEdits } from './utils/edits.ts';
 import { readFixture } from './utils/fixtures.ts';
+import { createWorkspace } from './utils/workspace.ts';
 
 const overrides = {
   angularInlineStyles: "angularInlineStyles({ files: ['src/**/*.ts'], syntax: 'scss' })",
@@ -98,6 +101,14 @@ const runLint = (cwd: string) => (args: string[], expectedStatus: number) => {
   return output;
 };
 
+const lintWarning = (lint: ReturnType<typeof runLint>, ...args: string[]) => {
+  const [{ warnings }]: [LintResult] = JSON.parse(lint([...args, '--formatter', 'json'], 2));
+  assert.equal(warnings.length, 1);
+  const [warning] = warnings;
+  assert.ok(warning);
+  return warning;
+};
+
 const checkPrettier = async (version: TestContext, cwd: string) => {
   const lint = runLint(cwd);
   const source = join(cwd, 'src/example.ts');
@@ -130,12 +141,10 @@ export default {
       await writeFile(configFile, config);
       await version.test(`${mode} with Prettier ${range} suggests a TypeScript edit`, async () => {
         await writeFile(source, input);
-        const [{ warnings }] = JSON.parse(lint(['--compute-edit-info', '--formatter', 'json'], 2));
-        const [{ fix, rule, line, column }] = warnings;
-        assert.equal(rule, 'angular-inline-styles/prettier');
-        assert.deepEqual([line, column], [6, 12]);
-        const [start, end] = fix.range;
-        assert.equal(input.slice(0, start) + fix.text + input.slice(end), expected);
+        const warning = lintWarning(lint, '--compute-edit-info');
+        assert.equal(warning.rule, 'angular-inline-styles/prettier');
+        assert.deepEqual([warning.line, warning.column], [6, 12]);
+        assert.equal(applySuggestedEdits(input, [warning]), expected);
       });
       await version.test(
         `${mode} with Prettier ${range} fixes only the style and passes a second check`,
@@ -152,12 +161,16 @@ export default {
       await writeFile(configFile, helper);
       await writeFile(file, JSON.stringify({ requirePragma: true }));
       context.after(() => rm(file));
-      await writeFile(source, input);
-      lint([], 0);
-      const pragma = '/** @format */\n';
-      await writeFile(source, pragma + input);
-      lint(['--fix'], 0);
-      assert.equal(await readFile(source, 'utf8'), pragma + expected);
+      await context.test('skips validation without a pragma', async () => {
+        await writeFile(source, input);
+        lint([], 0);
+      });
+      await context.test('formats a file with a pragma', async () => {
+        const pragma = '/** @format */\n';
+        await writeFile(source, pragma + input);
+        lint(['--fix'], 0);
+        assert.equal(await readFile(source, 'utf8'), pragma + expected);
+      });
     });
   }
   await version.test('formatting keeps a disabled color declaration intact', async () => {
@@ -175,8 +188,7 @@ test('the packed npm package works in a consumer project', async (context) => {
   const scenario = 'autofix-escapes-font-family-quotes-in-scss';
   const component = await readFixture(scenario);
   const expected = await readFixture(scenario, 'expected');
-  const workspace = await mkdtemp(join(tmpdir(), 'angular-inline-styles-'));
-  context.after(() => rm(workspace, { recursive: true, force: true }));
+  const workspace = await createWorkspace(context);
   const archive = packDistribution(workspace);
 
   for (const major of [17, 18]) {
@@ -230,9 +242,7 @@ export default {
           `${name} reports the unquoted SCSS font family at its TypeScript position`,
           async () => {
             await writeFile(source, component);
-            const [{ warnings }] = JSON.parse(lint(['--formatter', 'json'], 2));
-            assert.equal(warnings.length, 1);
-            const [{ line, column, rule }] = warnings;
+            const { line, column, rule } = lintWarning(lint);
             assert.equal(rule, 'font-family-name-quotes');
             assert.ok(component.split('\n')[line - 1]?.startsWith('Times New Roman', column - 1));
           },
@@ -241,14 +251,8 @@ export default {
           `${name} suggests escaped quotes around the SCSS font family`,
           async () => {
             await writeFile(source, component);
-            const [{ warnings }] = JSON.parse(
-              lint(['--compute-edit-info', '--formatter', 'json'], 2),
-            );
-            assert.equal(warnings.length, 1);
-            const [{ fix }] = warnings;
-            assert.ok(fix);
-            const [start, end] = fix.range;
-            assert.equal(component.slice(0, start) + fix.text + component.slice(end), expected);
+            const warning = lintWarning(lint, '--compute-edit-info');
+            assert.equal(applySuggestedEdits(component, [warning]), expected);
           },
         );
         await version.test(

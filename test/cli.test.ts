@@ -1,12 +1,16 @@
+import type { LintResult } from 'stylelint';
+
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { component } from './utils/component.ts';
+import { applySuggestedEdits } from './utils/edits.ts';
 import { readFixture } from './utils/fixtures.ts';
+import { createWorkspace } from './utils/workspace.ts';
 
 const stylelintProblemExitCode = 2;
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -16,8 +20,7 @@ const binaries = {
   prettier: 'prettier/bin/prettier.cjs',
 };
 const workspace = async (context: TestContext) => {
-  const cwd = await mkdtemp(join(project, '.integration-'));
-  context.after(() => rm(cwd, { recursive: true, force: true }));
+  const cwd = await createWorkspace(context, project);
   return {
     write: (name: string, text: string) => writeFile(join(cwd, name), text),
     read: (name: string) => readFile(join(cwd, name), 'utf8'),
@@ -40,6 +43,52 @@ const workspace = async (context: TestContext) => {
     },
   };
 };
+
+const ignoredInput = component('`a{color:#ffffff}`');
+const shortened = ignoredInput.replace('#ffffff', '#fff');
+const ignoredWorkspace = async (context: TestContext) => {
+  const ws = await workspace(context);
+  await ws.write(
+    'stylelint.config.mjs',
+    `
+    import { angularInlineStyles } from '../src/config.ts';
+    export default {
+      overrides: [angularInlineStyles({ prettier: true })],
+      rules: { 'color-hex-length': 'short' },
+    };
+  `,
+  );
+  await ws.write('.prettierrc.json', '{}');
+  await ws.write('.prettierignore', 'ignored.ts\n');
+  await ws.write('ignored.ts', ignoredInput);
+  return ws;
+};
+
+for (const mode of ['validation', 'editor']) {
+  test(`.prettierignore suppresses only formatting in ${mode} mode`, async (context) => {
+    const ws = await ignoredWorkspace(context);
+    const args = ['ignored.ts', '--formatter', 'json'];
+    if (mode === 'editor') {
+      args.push('--compute-edit-info');
+    }
+    const output = ws.run('stylelint', args, { expected: stylelintProblemExitCode });
+    const [report]: LintResult[] = JSON.parse(output);
+    assert.ok(report);
+    assert.deepEqual(
+      report.warnings.map(({ rule }) => rule),
+      ['color-hex-length'],
+    );
+    if (mode === 'editor') {
+      assert.equal(applySuggestedEdits(ignoredInput, report.warnings), shortened);
+    }
+  });
+}
+
+test('.prettierignore allows only the color autofix', async (context) => {
+  const ws = await ignoredWorkspace(context);
+  ws.run('stylelint', ['ignored.ts', '--fix']);
+  assert.equal(await ws.read('ignored.ts'), shortened);
+});
 
 test('CLI reuses its cache, rechecks a changed component and leaves ignored files untouched', async (context) => {
   const ws = await workspace(context);
@@ -122,13 +171,13 @@ test('a second ESLint, Prettier and Stylelint pass leaves components and stylesh
     }),
   );
   const bodies = {
-    css: 'a { color: #ffffff; }',
-    scss: '$gap: 1px; a { gap: $gap; color: #ffffff; }',
-    less: '@gap: 1px; a { gap: @gap; color: #ffffff; }',
+    'example.css.ts': 'a { color: #ffffff; }',
+    'example.scss.ts': '$gap: 1px; a { gap: $gap; color: #ffffff; }',
+    'example.less.ts': '@gap: 1px; a { gap: @gap; color: #ffffff; }',
   };
-  const filenames = Object.keys(bodies).map((syntax) => `example.${syntax}.ts`);
-  for (const [syntax, body] of Object.entries(bodies)) {
-    await ws.write(`example.${syntax}.ts`, `let value=1;\n${component(`\`${body}\``)}`);
+  const filenames = Object.keys(bodies);
+  for (const [name, body] of Object.entries(bodies)) {
+    await ws.write(name, `let value=1;\n${component(`\`${body}\``)}`);
   }
   const external = {
     'external.css': ['a{color:#ffffff}', 'a {\n  color: #fff;\n}\n'],
@@ -151,8 +200,8 @@ test('a second ESLint, Prettier and Stylelint pass leaves components and stylesh
     ws.run('stylelint', ['--fix', ...allFiles]);
   };
   fix();
-  for (const [syntax, body] of Object.entries(bodies)) {
-    const source = await ws.read(`example.${syntax}.ts`);
+  for (const [name, body] of Object.entries(bodies)) {
+    const source = await ws.read(name);
     assert.match(source, /const value = 1;/u);
     assert.ok(source.includes(body.replace('#ffffff', '#fff')));
   }

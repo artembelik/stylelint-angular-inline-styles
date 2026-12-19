@@ -1,19 +1,21 @@
+import type { Warning } from 'stylelint';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import css from '../src/css.ts';
 import { component, componentWithStyleArray } from './utils/component.ts';
 import {
+  escapedLiteralFixtures,
   hexColorFixtures,
   readFixture,
   skippedStyleFixtures,
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
 import {
+  createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
   lint,
-  lintPrettier,
   shortHex,
 } from './utils/stylelint.ts';
 
@@ -24,13 +26,7 @@ for (const { subject, scenario } of skippedStyleFixtures) {
   });
 }
 
-for (const {
-  condition,
-  scenario,
-  positions,
-  read = readFixture,
-  syntax = css,
-} of hexColorFixtures) {
+for (const { condition, scenario, positions, read, syntax } of hexColorFixtures) {
   test(`reports color-hex-length at TypeScript positions ${condition}`, async () => {
     const input = await read(scenario);
     const { warnings } = await lint(input, shortHex, { customSyntax: syntax });
@@ -41,15 +37,15 @@ for (const {
   });
 }
 
-test('reports the color after a missing comma between template and styles', async () => {
-  const input = await readFixture('autofix-after-missing-comma-before-styles');
-  assert.match(input, /template: ''\r?\n\s*styles:/u);
-  const { warnings } = await lint(input, shortHex);
-  assert.deepEqual(
-    warnings.map(({ rule, line, column }) => [rule, line, column]),
-    [['color-hex-length', 6, 27]],
-  );
-});
+for (const { behavior, scenario, rules, read, position } of escapedLiteralFixtures) {
+  test(`reports the TypeScript position when autofix ${behavior}`, async () => {
+    const { warnings } = await lint(await read(scenario), rules);
+    assert.deepEqual(
+      warnings.map(({ rule, line, column }) => [rule, line, column]),
+      [[Object.keys(rules)[0], ...position]],
+    );
+  });
+}
 
 test('disableFix still reports the hex color violation', async () => {
   const input = await readFixture('autofix-shortens-hex-color');
@@ -132,6 +128,16 @@ test('emits no CSS warnings for dynamic styles in a file with a TypeScript synta
   assert.deepEqual((await lint(code, shortHex)).warnings, []);
 });
 
+const assertSpellingRange = (code: string, spelling: string, warning: Warning) => {
+  const line = code.split('\n').at(5);
+  assert.ok(line);
+  const column = line.indexOf(spelling) + 1;
+  assert.deepEqual(
+    [warning.line, warning.column, warning.endColumn],
+    [6, column, column + spelling.length],
+  );
+};
+
 test('reports the TypeScript range of a forbidden comment word in plain and escaped spellings', async () => {
   for (const spelling of ['TODO', String.raw`T\u004fDO`]) {
     const code = componentWithStyleArray(String.raw`"/* \"foo\" ${spelling} */ a {}"`);
@@ -140,13 +146,7 @@ test('reports the TypeScript range of a forbidden comment word in plain and esca
     } = await lint(code, { 'comment-word-disallowed-list': ['TODO'] });
     assert.ok(warning);
     assert.equal(warning.rule, 'comment-word-disallowed-list');
-    const line = code.split('\n').at(5);
-    assert.ok(line);
-    const column = line.indexOf(spelling) + 1;
-    assert.deepEqual(
-      [warning.line, warning.column, warning.endColumn],
-      [6, column, column + spelling.length],
-    );
+    assertSpellingRange(code, spelling, warning);
   }
 });
 
@@ -158,16 +158,11 @@ test('reports the full TypeScript escape for a non-breaking space in CSS', async
   } = await lint(code, { 'no-irregular-whitespace': true });
   assert.ok(warning);
   assert.equal(warning.rule, 'no-irregular-whitespace');
-  const line = code.split('\n').at(5);
-  assert.ok(line);
-  const column = line.indexOf(spelling) + 1;
-  assert.deepEqual(
-    [warning.line, warning.column, warning.endColumn],
-    [6, column, column + spelling.length],
-  );
+  assertSpellingRange(code, spelling, warning);
 });
 
-test('Prettier reports each SCSS template in TypeScript coordinates', async () => {
+test('Prettier reports each SCSS template in TypeScript coordinates', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
   const { warnings } = await lintPrettier(await readFixture('autofix-formats-inline-scss'), {
     syntax: 'scss',
   });
