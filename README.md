@@ -96,13 +96,9 @@ For example, `stylelint --fix` expands `` styles: `a{color:red}` `` inside a com
 export class Example {}
 ```
 
-The rule formats each static template in `styles`, including array entries. Other Stylelint rules still check single- and double-quoted strings. A template can have several formatting warnings and one editor edit.
+The rule formats static template literals (backticks) in `styles`, including array entries. It respects your Prettier configuration, `.editorconfig` and `.prettierignore`. Other Stylelint rules still check single- and double-quoted strings.
 
-The rule reports formatting issues on enabled lines but skips the whole-template fix if formatting is disabled anywhere in the template. It also skips the fix if another rule's disabled range starts or ends there, or if the template contains a `stylelint-disable-next-line` directive. Wrapping a declaration could otherwise move it outside the protected range.
-
-Prettier settings, including overrides and EditorConfig, use the component's TypeScript path. The rule respects `.prettierignore` in the working directory and checks `requirePragma` and `checkIgnorePragma` against the TypeScript file header when supported by your Prettier version. After changing formatting settings, run Stylelint once without `--cache` to recheck unchanged files.
-
-You can keep `stylelint-prettier` for external stylesheets. For Less, set `embeddedLanguageFormatting: 'off'` in a Prettier override for the affected TypeScript files to avoid competing with Prettier's built-in SCSS formatting. This also turns off automatic formatting of other embedded languages in those files. The explicitly enabled Stylelint rule still formats `styles`.
+For Less, set `embeddedLanguageFormatting: 'off'` in your Prettier configuration for TypeScript files to avoid conflicts with Prettier's built-in SCSS formatting.
 
 ## Run Stylelint
 
@@ -124,7 +120,7 @@ Install the [Stylelint extension](https://marketplace.visualstudio.com/items?ite
 
 ```json
 {
-  "stylelint.validate": ["scss", "typescript"],
+  "stylelint.validate": ["css", "postcss", "scss", "less", "typescript"],
   "editor.codeActionsOnSave": {
     "source.fixAll.stylelint": "explicit"
   }
