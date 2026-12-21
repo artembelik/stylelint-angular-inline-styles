@@ -3,7 +3,7 @@ import type { Warning } from 'stylelint';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { component, componentWithStyleArray } from './utils/component.ts';
+import { component, componentWithMedia, componentWithStyleArray } from './utils/component.ts';
 import {
   escapedLiteralFixtures,
   hexColorFixtures,
@@ -12,6 +12,7 @@ import {
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
 import {
+  blankLineBeforeAtRule,
   createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
@@ -46,6 +47,14 @@ for (const { behavior, scenario, rules, read, position } of escapedLiteralFixtur
     );
   });
 }
+
+test('reports the original TypeScript position of @media after escaped newlines', async () => {
+  const { warnings } = await lint(componentWithMedia('`'), blankLineBeforeAtRule);
+  assert.deepEqual(
+    warnings.map(({ rule, line, column }) => [rule, line, column]),
+    [['at-rule-empty-line-before', 6, 51]],
+  );
+});
 
 test('disableFix still reports the hex color violation', async () => {
   const input = await readFixture('autofix-shortens-hex-color');

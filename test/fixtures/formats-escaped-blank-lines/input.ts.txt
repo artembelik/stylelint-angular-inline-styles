@@ -1,0 +1,8 @@
+import { Component } from '@angular/core';
+
+@Component({
+  selector: '',
+  template: '',
+  styles: `a { color: red; }\n\nb { color: blue; }\n\n@media print { p { color: black; } }`,
+})
+export class Example {}

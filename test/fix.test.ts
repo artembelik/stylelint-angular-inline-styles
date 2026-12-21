@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import ts from 'typescript';
 
+import { styleLiterals } from '../src/components.ts';
 import { angularInlineStyles } from '../src/config.ts';
-import { component } from './utils/component.ts';
+import { component, componentWithMedia } from './utils/component.ts';
 import {
   escapedLiteralFixtures,
   hexColorFixtures,
@@ -12,6 +13,7 @@ import {
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
 import {
+  blankLineBeforeAtRule,
   createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
@@ -56,6 +58,41 @@ for (const { behavior, scenario, rules: configRules, read } of escapedLiteralFix
     );
   });
 }
+
+for (const [description, quote, blankLine] of [
+  ['single-quoted string', "'", '\\n\\n'],
+  ['double-quoted string', '"', '\\n\\n'],
+  ['template literal', '`', '\n\n'],
+] as const) {
+  test(`autofix inserts a blank line before @media in a ${description}`, async () => {
+    const { code } = await lint(componentWithMedia(quote), blankLineBeforeAtRule, { fix: true });
+    assert.equal(code, componentWithMedia(quote, blankLine));
+    assert.deepEqual(
+      [...styleLiterals(code)].map(({ value }) => value),
+      ['a { color: red; }\n\nb { color: blue; }\n\n@media print { p { color: black; } }'],
+    );
+    assert.deepEqual((await lint(code, blankLineBeforeAtRule)).warnings, []);
+  });
+}
+
+test('Prettier expands escaped blank lines between selectors and before @media', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
+  const scenario = 'formats-escaped-blank-lines';
+  const expected = await readFixture(scenario, 'expected');
+  const options = { fix: true, rules: blankLineBeforeAtRule };
+  const { code } = await lintPrettier(await readFixture(scenario), options);
+  assert.equal(code, expected);
+  assert.deepEqual(await lintPrettier(code, options), { code: expected, warnings: [] });
+});
+
+test('Prettier keeps the blank line Stylelint inserts before @media', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
+  const { code } = await lintPrettier(componentWithMedia('`'), {
+    fix: true,
+    rules: blankLineBeforeAtRule,
+  });
+  assert.equal(code, await readFixture('formats-escaped-blank-lines', 'expected'));
+});
 
 for (const syntax of ['css', 'scss', 'less'] as const) {
   test(`${syntax} autofix respects Stylelint disable directives`, async () => {

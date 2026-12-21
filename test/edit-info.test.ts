@@ -12,6 +12,7 @@ import {
   unclosedBlockFixtures,
 } from './utils/fixtures.ts';
 import {
+  blankLineBeforeAtRule,
   createPrettierLint,
   fixtureRules,
   hexLengthFixDisabled,
@@ -117,6 +118,21 @@ test('Prettier edits reproduce the complete fixed component from the original SC
     ['$gap:1px;a{gap:$gap}', 'c{content:"\\`"}'],
   );
   assert.equal(applySuggestedEdits(input, edits), await readFixture(scenario, 'expected'));
+});
+
+test('the Prettier edit expands escaped blank lines between selectors and before @media', async (context) => {
+  const lintPrettier = await createPrettierLint(context);
+  const scenario = 'formats-escaped-blank-lines';
+  const input = await readFixture(scenario);
+  const { warnings } = await lintPrettier(input, {
+    computeEditInfo: true,
+    rules: blankLineBeforeAtRule,
+  });
+  assert.deepEqual(
+    warnings.map(({ rule }) => rule),
+    ['angular-inline-styles/prettier'],
+  );
+  assert.equal(applySuggestedEdits(input, warnings), await readFixture(scenario, 'expected'));
 });
 
 test('two formatting diagnostics in a template share one editor edit', async (context) => {

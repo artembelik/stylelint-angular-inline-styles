@@ -10,6 +10,7 @@ import css from '../../src/css.ts';
 import { createWorkspace } from './workspace.ts';
 
 export const shortHex = { 'color-hex-length': 'short' };
+export const blankLineBeforeAtRule = { 'at-rule-empty-line-before': 'always' };
 export const fixtureRules = { ...shortHex, 'declaration-no-important': true };
 export const hexLengthFixDisabled = { 'color-hex-length': ['short', { disableFix: true }] };
 
