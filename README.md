@@ -67,7 +67,10 @@ If your rules target only stylesheet files, include component `.ts` files too.
 
 ## Prettier
 
-Install [Prettier](https://prettier.io/docs/install) to format styles in backtick strings without interpolation.
+> [!TIP]
+> For both linting and formatting, write styles directly in `@Component` using backticks without interpolation. Stylelint can still check and autofix single- and double-quoted strings. The plugin skips references to constants and dynamic expressions.
+
+Install [Prettier](https://prettier.io/docs/install) and pass `prettier: true` to `angularInlineStyles`.
 
 ```sh
 npm install --save-dev prettier@^3.2.5
