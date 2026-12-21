@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/stylelint-angular-inline-styles?color=brightgreen)](https://www.npmjs.com/package/stylelint-angular-inline-styles)
 
-This package lets Stylelint apply your configured rules to static style literals in `@Component({ styles })` on top-level Angular classes. Diagnostics point to the original TypeScript, and autofixes change only the contents of those literals. [Angular component styling](https://angular.dev/guide/components/styling)
+Lint and autofix CSS, SCSS and Less in [Angular](https://angular.dev/guide/components/styling) `@Component({ styles })` with [Stylelint](https://stylelint.io/). Diagnostics point to the original TypeScript. Fixes edit only the contents of static style literals.
 
 ![Stylelint flags the invalid hex color #f0g in an Angular component’s inline styles in VS Code](https://raw.githubusercontent.com/artembelik/stylelint-angular-inline-styles/main/docs/images/vscode-inline-styles.png)
 
@@ -14,9 +14,7 @@ npm install --save-dev stylelint-angular-inline-styles stylelint
 
 ## Configure
 
-Choose either override in `stylelint.config.mjs`. Both examples lint inline SCSS.
-
-**With `angularInlineStyles`**
+Choose one of these configurations for `stylelint.config.mjs`.
 
 ```js
 import { angularInlineStyles } from 'stylelint-angular-inline-styles/config';
@@ -27,7 +25,22 @@ export default {
 };
 ```
 
-**With `customSyntax`**
+`syntax` accepts `'css'` (default), `'scss'` or `'less'`. `files` defaults to `['**/*.ts']`.
+
+<details>
+<summary>CSS with <code>customSyntax</code></summary>
+
+```js
+export default {
+  rules: { 'color-no-invalid-hex': true },
+  overrides: [{ files: ['src/**/*.ts'], customSyntax: 'stylelint-angular-inline-styles/css' }],
+};
+```
+
+</details>
+
+<details>
+<summary>SCSS with <code>customSyntax</code></summary>
 
 ```js
 export default {
@@ -36,69 +49,113 @@ export default {
 };
 ```
 
-| Language | `syntax` in `angularInlineStyles` | `customSyntax`                                                             |
-| -------- | --------------------------------- | -------------------------------------------------------------------------- |
-| CSS      | `'css'` (default)                 | `stylelint-angular-inline-styles/css` or `stylelint-angular-inline-styles` |
-| SCSS     | `'scss'`                          | `stylelint-angular-inline-styles/scss`                                     |
-| Less     | `'less'`                          | `stylelint-angular-inline-styles/less`                                     |
+</details>
 
-If you scope rules to stylesheet files, include the component `.ts` files in those overrides too.
+<details>
+<summary>Less with <code>customSyntax</code></summary>
 
-Use multiline template literals for `stylelint-disable-line` and `stylelint-disable-next-line`. These directives follow line numbers in the TypeScript file.
+```js
+export default {
+  rules: { 'color-no-invalid-hex': true },
+  overrides: [{ files: ['src/**/*.ts'], customSyntax: 'stylelint-angular-inline-styles/less' }],
+};
+```
+
+</details>
+
+If your rules target only stylesheet files, include component `.ts` files too.
 
 ## Prettier
 
-To check formatting in static template literals (backticks), install Prettier 3.2.5 or later in the 3.x series. Skip this step if your project already has a compatible version.
+Install [Prettier](https://prettier.io/docs/install) to format styles in backtick strings without interpolation.
 
 ```sh
 npm install --save-dev prettier@^3.2.5
 ```
-
-Enable `prettier: true` in your override. The helper registers the `angular-inline-styles/prettier` rule and uses your selected CSS, SCSS or Less parser.
 
 ```js
 import { angularInlineStyles } from 'stylelint-angular-inline-styles/config';
 
 export default {
   rules: { 'color-no-invalid-hex': true },
-  overrides: [angularInlineStyles({ syntax: 'scss', prettier: true })],
+  overrides: [angularInlineStyles({ files: ['src/**/*.ts'], syntax: 'scss', prettier: true })],
 };
 ```
 
-With a manual `customSyntax` override, register the plugin directly.
+<details>
+<summary>CSS with <code>customSyntax</code></summary>
 
 ```js
-import prettier from 'stylelint-angular-inline-styles/prettier';
-
 export default {
   rules: { 'color-no-invalid-hex': true },
   overrides: [
     {
-      files: ['**/*.ts'],
-      customSyntax: 'stylelint-angular-inline-styles/scss',
-      plugins: [prettier],
+      files: ['src/**/*.ts'],
+      customSyntax: 'stylelint-angular-inline-styles/css',
+      plugins: ['stylelint-angular-inline-styles/prettier'],
       rules: { 'angular-inline-styles/prettier': true },
     },
   ],
 };
 ```
 
-For example, `stylelint --fix` expands `` styles: `a{color:red}` `` inside a component.
+</details>
 
-```ts
-@Component({
-  styles: `
-    a {
-      color: red;
-    }
-  `,
-})
-export class Example {}
+<details>
+<summary>SCSS with <code>customSyntax</code></summary>
+
+```js
+export default {
+  rules: { 'color-no-invalid-hex': true },
+  overrides: [
+    {
+      files: ['src/**/*.ts'],
+      customSyntax: 'stylelint-angular-inline-styles/scss',
+      plugins: ['stylelint-angular-inline-styles/prettier'],
+      rules: { 'angular-inline-styles/prettier': true },
+    },
+  ],
+};
 ```
 
-The rule formats static template literals (backticks) in `styles`, including array entries. It respects your Prettier configuration, `.editorconfig` and `.prettierignore`. Other Stylelint rules still check single- and double-quoted strings.
+</details>
 
-For Less, set `embeddedLanguageFormatting: 'off'` in your Prettier configuration for TypeScript files to avoid conflicts with Prettier's built-in SCSS formatting.
+<details>
+<summary>Less with <code>customSyntax</code></summary>
+
+```js
+export default {
+  rules: { 'color-no-invalid-hex': true },
+  overrides: [
+    {
+      files: ['src/**/*.ts'],
+      customSyntax: 'stylelint-angular-inline-styles/less',
+      plugins: ['stylelint-angular-inline-styles/prettier'],
+      rules: { 'angular-inline-styles/prettier': true },
+    },
+  ],
+};
+```
+
+</details>
+
+<details>
+<summary>Less and Prettier</summary>
+
+If you also run Prettier on TypeScript files, add this override to `.prettierrc.json` so Prettier doesn't reformat Less as SCSS. Limit it to components using Less, as it also disables formatting for inline templates.
+
+```json
+{
+  "overrides": [
+    {
+      "files": "src/**/*.ts",
+      "options": { "embeddedLanguageFormatting": "off" }
+    }
+  ]
+}
+```
+
+</details>
 
 ## Run Stylelint
 
