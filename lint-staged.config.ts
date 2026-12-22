@@ -1,6 +1,8 @@
 import type { Configuration } from 'lint-staged';
 
+const eslintFiles = '*.{js,mjs,cjs,ts}';
+
 export default {
-  '*': 'prettier --write --ignore-unknown',
-  '*.{js,mjs,cjs,ts}': 'eslint --fix',
+  [`!(${eslintFiles})`]: 'prettier --write --ignore-unknown',
+  [eslintFiles]: 'eslint --fix',
 } satisfies Configuration;
