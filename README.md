@@ -174,6 +174,36 @@ Add `--fix` to apply available fixes and report any remaining violations:
 npx stylelint "src/**/*.ts" --fix
 ```
 
+## lint-staged
+
+[lint-staged](https://github.com/lint-staged/lint-staged#task-concurrency) runs tasks for different globs in parallel by default. Use non-overlapping globs and list commands for the same files in an array so they run in order.
+
+These `.lintstagedrc.json` examples assume Stylelint is configured for CSS and SCSS files and `angularInlineStyles` uses its default `files` pattern (`**/*.ts`).
+
+```json
+{
+  "*.ts": ["eslint --fix", "stylelint --fix", "prettier --write"],
+  "*.js": ["eslint --fix", "prettier --write"],
+  "*.{css,scss}": ["stylelint --fix", "prettier --write"],
+  "!(*.js|*.ts|*.css|*.scss)": "prettier --write --ignore-unknown"
+}
+```
+
+<details>
+<summary>Run all tasks sequentially</summary>
+
+If your globs overlap, run `npx lint-staged --concurrent false` in your pre-commit hook to prevent tools from overwriting each other's fixes.
+
+```json
+{
+  "*.{js,ts}": "eslint --fix",
+  "*.{ts,css,scss}": "stylelint --fix",
+  "*": "prettier --write --ignore-unknown"
+}
+```
+
+</details>
+
 ## VSCode
 
 Install the [Stylelint extension](https://marketplace.visualstudio.com/items?itemName=stylelint.vscode-stylelint). In `.vscode/settings.json`, add `typescript` to the languages you already validate and enable fixes on explicit save.
